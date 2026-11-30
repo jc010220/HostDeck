@@ -8,6 +8,7 @@ using HostDeck.Core.Model;
 using HostDeck.Presentation.ViewModels;
 using HostDeck.Protocols.Rdp;
 using WinForms = System.Windows.Forms;
+using HostDeck.Desktop;
 
 namespace HostDeck.App.Rdp;
 
@@ -142,7 +143,7 @@ public sealed class RdpView : Grid
         }
         catch (Exception ex)
         {
-            HostDeck.App.Services.Log.Error($"RDP connection start {_plan?.Server}", ex);
+            HostDeck.Desktop.Log.Error($"RDP connection start {_plan?.Server}", ex);
             var msg = $"RDP connection could not be started (client version {version}): {(ex.InnerException ?? ex).Message}";
             _vm.ReportError(msg);
             ShowStatus(msg);
@@ -287,7 +288,7 @@ public sealed class RdpView : Grid
     private void Safe(string context, Action action)
     {
         try { action(); }
-        catch (Exception ex) { HostDeck.App.Services.Log.Error($"RDP {context}", ex); }
+        catch (Exception ex) { HostDeck.Desktop.Log.Error($"RDP {context}", ex); }
     }
 
     /// <summary>Gerade im Vollbild (Vollbild-Button, Strg+Alt+Pause) – Auflösung dann auf den ganzen Monitor.</summary>
@@ -334,8 +335,8 @@ public sealed class RdpView : Grid
                 var extended = Convert.ToInt64(Dispatch.Get(host.Ocx, "ExtendedDisconnectReason") ?? 0) & 0xFFFFFFFF;
                 description = Dispatch.Call(host.Ocx, "GetErrorDescription", unchecked((uint)reason), (uint)extended) as string;
             }
-            catch (Exception ex) { HostDeck.App.Services.Log.Error($"RDP GetErrorDescription (reason {reason})", ex); }
-            HostDeck.App.Services.Log.Info($"RDP disconnected: {_plan?.Server} reason={reason}  {description}");
+            catch (Exception ex) { HostDeck.Desktop.Log.Error($"RDP GetErrorDescription (reason {reason})", ex); }
+            HostDeck.Desktop.Log.Info($"RDP disconnected: {_plan?.Server} reason={reason}  {description}");
             if (_cancelled)
             {
                 _cancelled = false; // vom Benutzer abgebrochen – Meldung „abgebrochen“ beibehalten
@@ -351,11 +352,11 @@ public sealed class RdpView : Grid
         host.FatalError += code => Safe("FatalError", () =>
         {
             _connected = false;
-            HostDeck.App.Services.Log.Info($"RDP fatal error: {_plan?.Server} Code={code}");
+            HostDeck.Desktop.Log.Info($"RDP fatal error: {_plan?.Server} Code={code}");
             _vm?.ReportError($"Fatal RDP error (code {code}).");
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Safe("Status", () => ShowStatus(_vm?.Message ?? "")));
         });
-        host.LogonError += code => Safe("LogonError", () => HostDeck.App.Services.Log.Info($"RDP logon error: {_plan?.Server} Code={code}"));
+        host.LogonError += code => Safe("LogonError", () => HostDeck.Desktop.Log.Info($"RDP logon error: {_plan?.Server} Code={code}"));
     }
 
     private void ApplyCustomDrives(RdpAxHost host)
@@ -389,7 +390,7 @@ public sealed class RdpView : Grid
         _cancelled = true;
         _connected = false;
         try { Dispatch.Call(_host.Ocx, "Disconnect"); }
-        catch (Exception ex) { HostDeck.App.Services.Log.Error("RDP cancel", ex); }
+        catch (Exception ex) { HostDeck.Desktop.Log.Error("RDP cancel", ex); }
         ShowStatus("Connecting cancelled.");
         var host = _host;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -420,7 +421,7 @@ public sealed class RdpView : Grid
         {
             if (Convert.ToInt32(Dispatch.Get(host.Ocx, "Connected")) != 0) Dispatch.Call(host.Ocx, "Disconnect");
         }
-        catch (Exception ex) { HostDeck.App.Services.Log.Error("RDP disconnect during teardown", ex); }
+        catch (Exception ex) { HostDeck.Desktop.Log.Error("RDP disconnect during teardown", ex); }
 
         // Control erst freigeben, wenn die Anwendung untätig ist (nie im Rückruf des Controls selbst).
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
@@ -430,7 +431,7 @@ public sealed class RdpView : Grid
                 _panel.Controls.Remove(host);
                 host.Dispose();
             }
-            catch (Exception ex) { HostDeck.App.Services.Log.Error("RDP control release", ex); }
+            catch (Exception ex) { HostDeck.Desktop.Log.Error("RDP control release", ex); }
             // Das RDP-Fenster hatte den Tastaturfokus – ohne Zurückholen kämen keine Tasten (Strg+K …) mehr an
             HostDeck.App.Behaviors.FocusRecovery.Restore(window ?? Application.Current?.MainWindow);
         });

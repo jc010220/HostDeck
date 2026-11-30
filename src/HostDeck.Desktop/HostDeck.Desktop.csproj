@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Gemeinsame, UI-freie Dienste der Desktop-Apps (Windows/WPF und Linux/Avalonia) -->
+  <PropertyGroup>
+    <RootNamespace>HostDeck.Desktop</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HostDeck.Presentation\HostDeck.Presentation.csproj" />
+    <ProjectReference Include="..\HostDeck.Storage\HostDeck.Storage.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HostDeck.Tests" />
+  </ItemGroup>
+</Project>

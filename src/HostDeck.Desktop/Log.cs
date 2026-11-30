@@ -1,18 +1,18 @@
 using System.IO;
 using System.Text;
 
-namespace HostDeck.App.Services;
+namespace HostDeck.Desktop;
 
 /// <summary>
-/// Schlankes Fehlerprotokoll unter %LOCALAPPDATA%\HostDeck\logs (14 Tage). Enthält nur Fehler/Ausnahmen –
+/// Schlankes Fehlerprotokoll unter %LOCALAPPDATA%\HostDeck\logs bzw. ~/.local/state/HostDeck/logs (14 Tage). Enthält nur Fehler/Ausnahmen –
 /// niemals Passwörter oder Terminal-Inhalte.
 /// </summary>
 public static class Log
 {
     private static readonly object Gate = new();
 
-    public static string Directory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HostDeck", "logs");
+    /// <summary>Windows: %LOCALAPPDATA%\HostDeck\logs, Linux: ~/.local/state/HostDeck/logs.</summary>
+    public static string Directory { get; } = Path.Combine(HostDeck.Core.Platform.AppPaths.StateDirectory, "logs");
 
     private static readonly Dictionary<string, int> Repeats = [];
 
@@ -47,7 +47,7 @@ public static class Log
         {
             lock (Gate)
             {
-                System.IO.Directory.CreateDirectory(Directory);
+                HostDeck.Core.Platform.AppPaths.EnsurePrivateDirectory(Directory);
                 var file = Path.Combine(Directory, $"hostdeck-{DateTime.Now:yyyyMMdd}.log");
                 File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {message}{Environment.NewLine}", Encoding.UTF8);
             }

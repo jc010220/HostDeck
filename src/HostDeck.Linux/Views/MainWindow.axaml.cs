@@ -36,6 +36,12 @@ public partial class MainWindow : Window
             _vm.Settings.SidebarWidth = MainArea.ColumnDefinitions[0].ActualWidth;
             _vm.SaveSettings();
         };
+        // Ziehen: im Baum verschieben, auf einen Bereich ziehen öffnet dort
+        SessionTreeView.AddHandler(PointerPressedEvent, OnTreePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        SessionTreeView.AddHandler(PointerMovedEvent, OnTreePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        DragDrop.SetAllowDrop(SessionTreeView, true);
+        SessionTreeView.AddHandler(DragDrop.DragOverEvent, OnTreeDragOver);
+        SessionTreeView.AddHandler(DragDrop.DropEvent, OnTreeDrop);
         // Ordner aufgeklappt ⇒ Online-Status der jetzt sichtbaren Verbindungen gleich prüfen
         SessionTreeView.AddHandler(TreeViewItem.ExpandedEvent, (_, _) => _vm.Reachability?.Invalidate());
         SidebarPanel.GotFocus += (_, _) => { };
@@ -319,6 +325,61 @@ public partial class MainWindow : Window
     {
         var what = item.IsFolder ? $"the folder “{item.Name}” with all its entries" : $"the connection “{item.Name}”";
         if (new MessageDialog("Delete", $"Delete {what}?", question: true).ShowModal(this) == true) _vm.DeleteCommand.Execute(item);
+    }
+
+    // ---- Ziehen im Baum ------------------------------------------------------------------------------
+
+    private PointerPressedEventArgs? _treePress;
+    private TreeItemViewModel? _treeDragItem;
+    private Point _treeDragStart;
+
+    private static TreeItemViewModel? ItemFromSource(object? source) =>
+        (source as StyledElement)?.DataContext as TreeItemViewModel;
+
+    private void OnTreePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(SessionTreeView).Properties.IsLeftButtonPressed) return;
+        _treeDragItem = ItemFromSource(e.Source);
+        _treeDragStart = e.GetPosition(SessionTreeView);
+        _treePress = e;
+    }
+
+    private async void OnTreePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_treeDragItem is not { } item || _treePress is not { } press || !e.GetCurrentPoint(SessionTreeView).Properties.IsLeftButtonPressed) return;
+        var delta = e.GetPosition(SessionTreeView) - _treeDragStart;
+        if (Math.Abs(delta.X) < 6 && Math.Abs(delta.Y) < 6) return;
+        _treeDragItem = null;
+        _treePress = null;
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.Create(PaneView.TreeItemFormat, item.Node.Id.ToString()));
+        await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Move | DragDropEffects.Link);
+    }
+
+    private (TreeItemViewModel Source, TreeItemViewModel? Target, DropPosition Position)? TreeDrop(DragEventArgs e)
+    {
+        if (e.DataTransfer.TryGetValue(PaneView.TreeItemFormat) is not { } id) return null;
+        var source = _vm.SessionTree.AllItems.FirstOrDefault(i => i.Node.Id.ToString() == id);
+        if (source is null) return null;
+        var target = ItemFromSource(e.Source);
+        if (target is null) return (source, null, DropPosition.Into); // leere Fläche ⇒ oberste Ebene
+        var container = (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>();
+        var y = container is null ? 0.5 : e.GetPosition(container).Y / Math.Max(1, container.Bounds.Height);
+        var position = target.IsFolder ? (y < 0.25 ? DropPosition.Before : y > 0.75 && !target.IsExpanded ? DropPosition.After : DropPosition.Into)
+                                       : (y < 0.5 ? DropPosition.Before : DropPosition.After);
+        return (source, target, position);
+    }
+
+    private void OnTreeDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = TreeDrop(e) is { } d && _vm.SessionTree.CanMove(d.Source, d.Target, d.Position) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnTreeDrop(object? sender, DragEventArgs e)
+    {
+        if (TreeDrop(e) is { } d && _vm.SessionTree.CanMove(d.Source, d.Target, d.Position)) _vm.SessionTree.Move(d.Source, d.Target, d.Position);
+        e.Handled = true;
     }
 
     // ---- Seitenleiste ein-/ausklappen ---------------------------------------------------------------

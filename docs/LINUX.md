@@ -161,7 +161,7 @@ A draft PR to `main` is opened once M2 is usable.
 | M0 Plan | ✅ | |
 | M1 Foundations | ✅ | Avalonia 12 shell; unlock/create, tree, editor, settings, vault, snippets, SFTP sidebar, backups/restore, lock; shared services moved to `HostDeck.Desktop` (Windows unchanged) |
 | M2 Terminal | ✅ | `HostDeck.Terminal` engine (tested) + Avalonia control; verified with recorded htop/colour/Unicode output |
-| M3 Workspace & team | 🟡 | tabs, split view, detached windows, Ctrl+K, shortcuts, libraries via the shared view models work; **open:** drag & drop inside the tree and from the tree into panes, workspace polish, icon set (currently Unicode symbols) |
+| M3 Workspace & team | 🟡 | tabs, split view, detached windows, Ctrl+K, shortcuts, drag & drop (tree, tree → pane, tabs between panes), libraries via the shared view models; **open:** dragging a tab out of the window, icon set (currently Unicode symbols), polish |
 | M4 VNC | ✅ | verified against x11vnc |
 | M5 RDP | ✅ | verified against FreeRDP's shadow server (TLS, certificate dialog, password via pipe); **open:** keyboard release by hotkey (click into HostDeck works), test on GNOME/Wayland with a Windows server, FreeRDP 2 fallback for Ubuntu 22.04 (FreeRDP 3 is required for now) |
 | M6 Packaging | ✅ | `.deb` (`packaging/linux/build-deb.sh`), AppImage via Velopack (in-app updates), `release-linux.yml` (manual trigger only) |

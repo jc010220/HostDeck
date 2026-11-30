@@ -127,3 +127,14 @@ public sealed class MultiSelectLoginTests
         Assert.All(new[] { a, b, c }, n => Assert.Null(n.Settings.CredentialId));
     }
 }
+
+public sealed class RdpUserSplitTests
+{
+    [Theory]
+    [InlineData("CORP\\jc", "", "jc", "CORP")]
+    [InlineData("CORP\\jc", "CORP", "jc", "CORP")]
+    [InlineData("jc@corp.local", "CORP", "jc@corp.local", "")]
+    [InlineData("jc", "CORP", "jc", "CORP")]
+    public void Domain_in_username_is_not_doubled(string user, string domain, string expectedUser, string expectedDomain) =>
+        Assert.Equal((expectedUser, expectedDomain), HostDeck.Protocols.Rdp.RdpPlanBuilder.SplitUser(user, domain));
+}

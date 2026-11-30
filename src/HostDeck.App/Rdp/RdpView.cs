@@ -115,6 +115,11 @@ public sealed class RdpView : Grid
         try
         {
             _plan = _vm.CreatePlan(DpiPercent);
+            // Fehlersuche bei „Anmeldung fehlgeschlagen“: woher das Login kommt – nie das Passwort selbst
+            var credentials = _vm.Tab.Credentials;
+            HostDeck.App.Services.Log.Info($"RDP connect {_plan.Server}:{_plan.Port} as " +
+                (_plan.Domain.Length > 0 ? $"{_plan.Domain}\\" : "") + $"{_plan.UserName}, password: " +
+                (_plan.Password is null ? "none (Windows asks)" : credentials.VaultEntry is { } v ? $"vault entry '{v.Name}'" : "stored in the entry"));
         }
         catch (RdpPlanException ex)
         {

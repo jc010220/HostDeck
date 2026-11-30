@@ -10,6 +10,7 @@
     <ProjectReference Include="..\HostDeck.Presentation\HostDeck.Presentation.csproj" />
     <ProjectReference Include="..\HostDeck.Storage\HostDeck.Storage.csproj" />
     <ProjectReference Include="..\HostDeck.Desktop\HostDeck.Desktop.csproj" />
+    <ProjectReference Include="..\HostDeck.Terminal\HostDeck.Terminal.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

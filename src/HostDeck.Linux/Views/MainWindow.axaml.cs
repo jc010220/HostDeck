@@ -36,6 +36,21 @@ public partial class MainWindow : Window
         SidebarPanel.GotFocus += (_, _) => { };
         SidebarPanel.LostFocus += OnSidebarLostFocus;
 
+        // Terminal: Einstellungen und Rückrufe
+        Controls.TerminalOptions.FontSize = viewModel.Settings.TerminalFontSize;
+        Controls.TerminalOptions.RightClickMenu = () => viewModel.Settings.TerminalRightClickMenu;
+        Controls.TerminalOptions.ConfirmMultiLinePaste = () => viewModel.Settings.ConfirmMultiLinePaste;
+        Controls.TerminalOptions.MultiExecActive = () => viewModel.IsMultiExecutionEnabled;
+        Controls.TerminalOptions.CtrlVPaste = () => viewModel.Settings.TerminalCtrlVPaste;
+        Controls.TerminalOptions.MultiLinePasteConfirmationTurnedOff = () => { viewModel.Settings.ConfirmMultiLinePaste = false; viewModel.SaveSettings(); };
+        Controls.TerminalOptions.FontSizeChanged = size => { viewModel.Settings.TerminalFontSize = (int)Math.Round(size); viewModel.SaveSettings(); };
+        Controls.TerminalOptions.TabActivated = tab => _vm.ActivateTab(tab);
+        viewModel.SettingsApplied += () =>
+        {
+            Controls.TerminalOptions.FontSize = viewModel.Settings.TerminalFontSize;
+            Controls.TerminalOptions.NotifyChanged();
+        };
+
         viewModel.DetachedWindowRequested += workspace => new SessionWindow(viewModel, workspace).Show();
         Activated += (_, _) => viewModel.FocusedWorkspace = viewModel.Workspace;
         RestorePlacement(viewModel.Settings.MainWindow);

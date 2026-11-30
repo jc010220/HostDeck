@@ -47,7 +47,9 @@ jobs:
         run: packaging/linux/build-deb.sh publish "$VERSION" releases
 
       - name: Velopack installieren
-        run: dotnet tool install -g vpk --version 1.2.161
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools   # mksquashfs für das AppImage
+          dotnet tool install -g vpk --version 1.2.161
 
       - name: AppImage und Update-Pakete bauen
         run: vpk pack -u HostDeck -v "$VERSION" -p publish -e hostdeck --packTitle HostDeck --packAuthors HostDeck -i packaging/linux/icons/hostdeck-256.png -o releases
@@ -64,7 +66,7 @@ jobs:
           subject-path: |
             releases/*.deb
             releases/*.AppImage
-            releases/*-${{ env.VERSION }}-full.nupkg
+            releases/*-${{ env.VERSION }}-linux-full.nupkg
             releases/releases.linux.json
 
       - name: An das Release anhängen

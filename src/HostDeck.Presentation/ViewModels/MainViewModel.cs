@@ -719,7 +719,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
 
         if (existing is not null && QuickConnectProtocol.Value is { } chosen
-            && (Core.Inheritance.SettingsResolver.Resolve(existing).Protocol ?? ProtocolKind.Rdp) != chosen
+            && !SameProtocol(Core.Inheritance.SettingsResolver.Resolve(existing).Protocol ?? ProtocolKind.Rdp, chosen)
             && !string.IsNullOrWhiteSpace(existing.Hostname))
         {
             var user = Core.Inheritance.SettingsResolver.Resolve(existing).Username;
@@ -763,6 +763,10 @@ public sealed partial class MainViewModel : ObservableObject
         RememberQuickConnect(text);
         QuickConnectText = "";
     }
+
+    /// <summary>SSH1-Einträge aus mRemoteNG verbinden ohnehin per SSH (2) ⇒ für die Schnellverbindung dasselbe Protokoll.</summary>
+    private static bool SameProtocol(ProtocolKind a, ProtocolKind b) =>
+        a == b || (a is ProtocolKind.Ssh1 or ProtocolKind.Ssh2 && b is ProtocolKind.Ssh1 or ProtocolKind.Ssh2);
 
     /// <summary>Auswahl neben dem Quick-Connect-Feld: „Auto“ (Standard bzw. am Port erkannt) oder ein festes Protokoll.</summary>
     public IReadOnlyList<QuickConnectProtocolOption> QuickConnectProtocols { get; } =

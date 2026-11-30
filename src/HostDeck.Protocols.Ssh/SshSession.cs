@@ -70,7 +70,9 @@ internal static class SshConnectionFactory
         {
             foreach (var prompt in e.Prompts)
             {
-                var isPasswordPrompt = prompt.Request.Contains("assword", StringComparison.OrdinalIgnoreCase);
+                // Auch deutsche/andere Server: „Passwort:“, „Kennwort:“ – und jede verdeckte Eingabe (ohne Echo) gilt als Passwortfrage.
+                // Früher nur „assword“ ⇒ bei „Passwort:“ wurde das gespeicherte Passwort nie gesendet, sondern nachgefragt.
+                var isPasswordPrompt = !prompt.IsEchoed || IsPasswordPrompt(prompt.Request);
                 if (isPasswordPrompt && !storedPasswordUsed && !string.IsNullOrEmpty(endpoint.Password))
                 {
                     storedPasswordUsed = true;
@@ -86,6 +88,10 @@ internal static class SshConnectionFactory
 
         return new ConnectionInfo(endpoint.Host, endpoint.Port, endpoint.Username, methods.ToArray()) { Timeout = timeout };
     }
+
+    internal static bool IsPasswordPrompt(string request) =>
+        request.Contains("passw", StringComparison.OrdinalIgnoreCase) || request.Contains("kennwort", StringComparison.OrdinalIgnoreCase)
+        || request.Contains("mot de passe", StringComparison.OrdinalIgnoreCase) || request.Contains("contraseña", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Host-Key prüfen: bekannt ⇒ ok; sonst Callback (blockierend, Verbindungsaufbau läuft nicht im UI-Thread).

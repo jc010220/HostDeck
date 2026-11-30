@@ -138,3 +138,30 @@ public sealed class RdpUserSplitTests
     public void Domain_in_username_is_not_doubled(string user, string domain, string expectedUser, string expectedDomain) =>
         Assert.Equal((expectedUser, expectedDomain), HostDeck.Protocols.Rdp.RdpPlanBuilder.SplitUser(user, domain));
 }
+
+public sealed class SshPasswordPromptTests
+{
+    [Theory]
+    [InlineData("Password:", true)]
+    [InlineData("Passwort:", true)]
+    [InlineData("Kennwort für jc:", true)]
+    [InlineData("Verification code:", false)]
+    public void Localized_password_prompts_are_recognized(string prompt, bool expected) =>
+        Assert.Equal(expected, HostDeck.Protocols.Ssh.SshConnectionFactory.IsPasswordPrompt(prompt));
+
+    [Fact]
+    public void Quick_connect_with_ssh_uses_the_ssh1_tree_entry_and_its_vault_login()
+    {
+        var (vm, _, _, _) = MainViewModelTests.Create();
+        var cred = vm.SessionTree.Tree.Vault.Add(new Credential { Name = "AD", Username = "me", Password = "pw" });
+        var folder = new FolderNode("Linux") { Settings = { CredentialId = cred.Id } };
+        var conn = new ConnectionNode("soyuz") { Hostname = "10.0.0.5", Settings = { Protocol = ProtocolKind.Ssh1 } };
+        folder.Add(conn);
+        vm.SessionTree.Add(folder);
+        vm.QuickConnectProtocol = vm.QuickConnectProtocols.Single(p => p.Value == ProtocolKind.Ssh2);
+        vm.QuickConnectText = "soyuz";
+        vm.QuickConnectCommand.Execute(null);
+        Assert.Same(conn, vm.Workspace.ActiveTab!.Connection);
+        Assert.Equal("pw", vm.Workspace.ActiveTab.Credentials.Password);
+    }
+}

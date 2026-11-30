@@ -15,11 +15,11 @@
         <TextBox x:Name="Editor" Grid.Row="2" Margin="24,0,24,12" Padding="10,8" FontFamily="Cascadia Mono, Consolas" FontSize="12"
                  AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap" MinHeight="80" MaxHeight="320"
                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                 ToolTip="You can edit the text before pasting – what is shown here is pasted." />
+                 ToolTip="Click to edit the text before pasting – what is shown here is pasted. Y = paste, N = cancel (outside the text box), Ctrl+Enter = paste." />
         <DockPanel Grid.Row="3" Margin="24,0,24,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <ui:Button Content="Paste" Appearance="Primary" MinWidth="96" Margin="0,0,8,0" Click="OnPaste" />
-                <ui:Button Content="Cancel" IsDefault="True" IsCancel="True" MinWidth="96" />
+                <ui:Button x:Name="PasteButton" Content="Paste (Y)" Appearance="Primary" MinWidth="96" Margin="0,0,8,0" Click="OnPaste" />
+                <ui:Button x:Name="CancelButton" Content="Cancel (N)" IsDefault="True" IsCancel="True" MinWidth="96" />
             </StackPanel>
             <CheckBox x:Name="DontAsk" Content="Don't ask again" VerticalAlignment="Center"
                       ToolTip="Can be turned on again in Settings → Behavior" />

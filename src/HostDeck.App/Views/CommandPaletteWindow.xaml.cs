@@ -95,11 +95,29 @@ public partial class CommandPaletteWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
-        // Klick in ein anderes Programm: Schließt sich ein Fenster mit Besitzer, während eine andere App aktiv ist, schiebt
-        // Windows das Hauptfenster ganz nach hinten (wirkt wie „minimiert“). Besitzer vorher lösen ⇒ HostDeck bleibt, wo es ist.
-        if (!_closing) Owner = null;
-        CloseSafe();
+        if (_closing) return;
+        // Erst nach dem Fensterwechsel entscheiden, wer jetzt vorne ist:
+        // • Klick in HostDeck selbst (leere Fläche, Terminal, Baum): normal schließen – der Besitzer bleibt, sonst schiebt
+        //   Windows das Hauptfenster beim Schließen nach hinten.
+        // • Klick in ein anderes Programm: Besitzer vorher lösen, sonst holt Windows HostDeck bzw. schiebt es ganz nach hinten.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            if (_closing) return;
+            if (!ForegroundIsOurs()) Owner = null;
+            CloseSafe();
+        });
     }
+
+    private static bool ForegroundIsOurs()
+    {
+        var foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(foreground, out var pid);
+        return pid == (uint)Environment.ProcessId;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
     private void CloseSafe()
     {

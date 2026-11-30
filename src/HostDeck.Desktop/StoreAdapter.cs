@@ -2,14 +2,14 @@ using HostDeck.Core.Model;
 using HostDeck.Presentation.Services;
 using HostDeck.Storage;
 
-namespace HostDeck.App.Services;
+namespace HostDeck.Desktop;
 
-/// <summary>Verbindet den verschlüsselten Store mit dem ViewModel (Gerätschlüssel = Windows DPAPI).</summary>
+/// <summary>Verbindet den verschlüsselten Store mit dem ViewModel (Gerätschlüssel: Windows DPAPI bzw. Linux Secret Service).</summary>
 /// <remarks>
 /// Thread-sicher: Host-Key-Abfragen kommen aus dem SSH-Verbindungsthread, Speichern aus dem UI-Thread –
 /// eine SQLite-Verbindung darf aber nicht parallel benutzt werden.
 /// </remarks>
-public sealed class StoreAdapter(EncryptedConnectionStore store, IDeviceKeyProtector deviceProtector) : IConnectionStore, IDisposable
+public sealed class StoreAdapter(EncryptedConnectionStore store, IDeviceKeyProtector? deviceProtector) : IConnectionStore, IDisposable
 {
     private readonly Lock _lock = new();
 
@@ -28,13 +28,14 @@ public sealed class StoreAdapter(EncryptedConnectionStore store, IDeviceKeyProte
     public IReadOnlyDictionary<string, string> FindAll(string host, int port) { lock (_lock) return store.FindAllHostKeys(host, port); }
 
     public bool HasDeviceUnlock => store.HasDeviceUnlock;
-    public bool DeviceUnlockSupported => OperatingSystem.IsWindows();
+    /// <summary>Nur mit Geräteschlüssel (Windows: DPAPI, Linux: Secret Service, falls verfügbar).</summary>
+    public bool DeviceUnlockSupported => deviceProtector is not null;
 
     public void SetDeviceUnlock(bool enabled)
     {
         lock (_lock)
         {
-            if (enabled) store.EnableDeviceUnlock(deviceProtector);
+            if (enabled) store.EnableDeviceUnlock(deviceProtector ?? throw new NotSupportedException("No device key store available."));
             else store.DisableDeviceUnlock();
         }
     }

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>HostDeck.Linux</RootNamespace>
+    <AssemblyName>hostdeck</AssemblyName>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <ApplicationIcon />
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HostDeck.Presentation\HostDeck.Presentation.csproj" />
+    <ProjectReference Include="..\HostDeck.Storage\HostDeck.Storage.csproj" />
+    <ProjectReference Include="..\HostDeck.Desktop\HostDeck.Desktop.csproj" />
+    <ProjectReference Include="..\HostDeck.Terminal\HostDeck.Terminal.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.BuildServices" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using HostDeck.App.Services;
 using HostDeck.App.Views;
+using HostDeck.Desktop;
 using HostDeck.Presentation.Services;
 using HostDeck.Presentation.ViewModels;
 using HostDeck.Storage;

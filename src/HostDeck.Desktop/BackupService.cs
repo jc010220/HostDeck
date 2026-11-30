@@ -3,7 +3,7 @@ using HostDeck.Presentation.Services;
 using HostDeck.Presentation.ViewModels;
 using HostDeck.Storage;
 
-namespace HostDeck.App.Services;
+namespace HostDeck.Desktop;
 
 /// <summary>
 /// Automatische Sicherungen: einmal täglich (beim Start und stündlich geprüft, solange HostDeck läuft) eine
@@ -42,7 +42,7 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
         }
         catch (Exception ex)
         {
-            Log.Error("Automatic backup", ex);
+            AppLog.Error("Automatic backup", ex);
         }
     }
 
@@ -50,7 +50,7 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
     public string BackupNow()
     {
         var file = store.Backup(Folder);
-        Log.Info($"Backup: {file}");
+        AppLog.Info($"Backup: {file}");
         ApplyRetention();
         return file;
     }
@@ -65,11 +65,11 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
             {
                 File.Delete(path);
                 File.Delete(path + ".key");
-                Log.Info($"Backup removed by retention policy: {path}");
+                AppLog.Info($"Backup removed by retention policy: {path}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Log.Error("Remove old backup", ex);
+                AppLog.Error("Remove old backup", ex);
             }
         }
     }

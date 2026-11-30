@@ -1,0 +1,79 @@
+name: Release (Linux)
+
+# Baut die Linux-Pakete (.deb + AppImage mit Velopack-Updates) und hängt sie an ein BESTEHENDES GitHub-Release an
+# (das Windows-Release-Workflow legt es an). Bewusst nur manuell auslösbar, bis die Verknüpfung mit dem Tag-Trigger
+# mit dem Maintainer abgestimmt ist: GitHub → Actions → „Release (Linux)“ → „Run workflow“ (Version eingeben).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (z. B. 1.2.0) – das Release v<Version> muss bereits existieren'
+        required: true
+
+permissions: {}
+
+jobs:
+  release-linux:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write      # Build Provenance
+      attestations: write
+    env:
+      AVALONIA_TELEMETRY_OPTOUT: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+
+      - name: Version bestimmen
+        env:
+          # Eingaben nie direkt ins Skript einsetzen (Script-Injection) – nur über Umgebungsvariablen
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Ungültige Version '$INPUT_VERSION'"; exit 1; fi
+          echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: dotnet test --solution HostDeck.slnx -c Release
+
+      - name: Publish (linux-x64, self-contained)
+        run: dotnet publish src/HostDeck.Linux -c Release -r linux-x64 --self-contained -p:Version="$VERSION" -p:ContinuousIntegrationBuild=true -p:Deterministic=true -o publish
+
+      - name: .deb bauen
+        run: packaging/linux/build-deb.sh publish "$VERSION" releases
+
+      - name: Velopack installieren
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools   # mksquashfs für das AppImage
+          dotnet tool install -g vpk --version 1.2.161
+
+      - name: AppImage und Update-Pakete bauen
+        run: vpk pack -u HostDeck -v "$VERSION" -p publish -e hostdeck --packTitle HostDeck --packAuthors HostDeck -i packaging/linux/icons/hostdeck-256.png -o releases
+
+      - name: Prüfsummen (SHA-256)
+        working-directory: releases
+        run: |
+          sha256sum *.deb *.AppImage *-"$VERSION"-*.nupkg releases.linux.json 2>/dev/null > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
+
+      - name: Herkunftsbescheinigung (Build Provenance)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            releases/*.deb
+            releases/*.AppImage
+            releases/*-${{ env.VERSION }}-linux-full.nupkg
+            releases/releases.linux.json
+
+      - name: An das Release anhängen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v$VERSION"
+          gh release view "$tag" > /dev/null   # bricht ab, wenn es das Release (noch) nicht gibt
+          vpk upload github --repoUrl "${{ github.server_url }}/${{ github.repository }}" --token "$GH_TOKEN" -o releases --tag "$tag" --merge
+          gh release upload "$tag" releases/*.deb releases/SHA256SUMS-linux.txt --clobber

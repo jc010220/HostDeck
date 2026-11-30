@@ -2,4 +2,7 @@
   <PropertyGroup>
     <RootNamespace>HostDeck.Core</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HostDeck.Tests" />
+  </ItemGroup>
 </Project>

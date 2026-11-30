@@ -25,4 +25,11 @@
 
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />
   </ItemGroup>
+  <ItemGroup Label="Linux-UI (Avalonia)">
+    <PackageVersion Include="Avalonia" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.1.6" />
+    <!-- Build-Telemetrie von Avalonia (sendet beim Kompilieren Daten an avaloniaui.net) wird nicht verwendet -->
+    <PackageVersion Include="Avalonia.BuildServices" Version="11.3.2" />
+  </ItemGroup>
 </Project>

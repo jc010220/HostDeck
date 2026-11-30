@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plattformneutrale VT/xterm-Emulation (Parser, Bildschirmpuffer, Auswahl, Suche) – ohne UI, vollständig testbar -->
+  <PropertyGroup>
+    <RootNamespace>HostDeck.Terminal</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HostDeck.Tests" />
+  </ItemGroup>
+</Project>

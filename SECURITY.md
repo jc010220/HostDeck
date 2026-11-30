@@ -140,6 +140,23 @@ Honest status – .NET and the protocol libraries limit what is possible:
 * Dependencies are pinned centrally (`Directory.Packages.props`); see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
   The bundled SQLite is 3.54.1 (CVE-2025-6965 fixed).
 
+## Linux version
+
+* **Files:** settings in `~/.config/HostDeck`, database/key file/backups in `~/.local/share/HostDeck`, logs in
+  `~/.local/state/HostDeck/logs`. HostDeck restricts these folders to the owner (`0700`) on every start.
+* **Same formats:** database, key file, libraries and backups are identical to Windows (no Linux-specific crypto).
+* **"Remember on this PC"** is not offered yet on Linux (planned: Secret Service / GNOME Keyring). The database always
+  needs the master password.
+* **RDP via FreeRDP 3:** all FreeRDP arguments including passwords are passed through a pipe (`/args-from:fd:N`); the
+  command line visible in `ps`//proc only contains that switch. Unknown or changed server certificates are shown in a
+  HostDeck dialog (fingerprint) – nothing is accepted silently unless the connection is explicitly set to "connect
+  without warning". Accepted certificates are remembered by FreeRDP in `~/.config/freerdp/server/`.
+* **Terminal:** HostDeck's own terminal emulator ignores escape sequences that could leak or inject data: OSC 52
+  (clipboard), window manipulation/reports (`CSI t`), color queries and DCS queries. Paste confirmation follows the same
+  rules as on Windows (multi-line, multi-exec, hidden control characters, bracketed-paste markers removed).
+* **Web tabs** open in the default browser; stored web credentials are not passed on Linux.
+* **Auto-lock** counts input to HostDeck only (Wayland offers no reliable system-wide idle time to XWayland apps).
+
 ## Recommendations for companies
 
 1. Set a library password (select the library folder → gear menu → *Set library password*) and restrict write access on the share.

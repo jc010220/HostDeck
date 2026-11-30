@@ -38,6 +38,13 @@ As long as the installer is not code-signed, Windows SmartScreen shows "Unknown 
 On first start, set a master password (at least 8 characters, optionally "remember on this PC").
 If mRemoteNG is installed, HostDeck offers to import `%APPDATA%\mRemoteNG\confCons.xml`.
 
+### Linux (preview)
+
+A native Linux version (Ubuntu 22.04/24.04, Debian 12+, GNOME on X11 or Wayland via XWayland) is in development on the
+`linux` branch: same encrypted database, same libraries and backups as on Windows. Install the `.deb`
+(`sudo apt install ./hostdeck_<version>_amd64.deb`) or run the AppImage (needs `libfuse2`). RDP uses FreeRDP 3:
+`sudo apt install freerdp3-x11`. Details, status and differences: **[docs/LINUX.md](docs/LINUX.md)**.
+
 ## Features
 
 | Area | |

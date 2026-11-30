@@ -163,8 +163,8 @@ public sealed class JsonSettingsStore(string path) : ISettingsStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string DefaultPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HostDeck", "settings.json");
+    /// <summary>Windows: %APPDATA%\HostDeck\settings.json, Linux: ~/.config/HostDeck/settings.json.</summary>
+    public static string DefaultPath => Path.Combine(HostDeck.Core.Platform.AppPaths.ConfigDirectory, "settings.json");
 
     public AppSettings Load()
     {
@@ -180,7 +180,7 @@ public sealed class JsonSettingsStore(string path) : ISettingsStore
 
     public void Save(AppSettings settings)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        HostDeck.Core.Platform.AppPaths.EnsurePrivateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temp = path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(settings, Options));
         File.Move(temp, path, overwrite: true);

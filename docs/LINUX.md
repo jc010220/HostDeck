@@ -1,6 +1,6 @@
 # HostDeck for Linux – plan
 
-Status: **in progress** on branch `linux`. The Windows app (`src/HostDeck.App`) stays unchanged in behavior; the Linux app
+Status: **preview** on branch `linux` (milestones M0–M6 implemented, see "Status" at the end). The Windows app (`src/HostDeck.App`) stays unchanged in behavior; the Linux app
 is an additional front end on top of the same platform-neutral libraries.
 
 ## 1. Goal and scope
@@ -153,3 +153,25 @@ A draft PR to `main` is opened once M2 is usable.
 | AppImage needs FUSE 2 | Documented; .deb as the primary format for managed company machines. |
 | Same libraries/backups on Windows and Linux | No format changes; cross-platform tests open files written by the other code path (same code, different paths); file names in libraries are compared case-sensitively on Linux – documented. |
 | Secrets in memory/argv on Linux | No passwords in argv/env/logs; files `0600`; core dumps: `prctl(PR_SET_DUMPABLE, 0)` while unlocked is evaluated in M7. |
+
+## 6. Status (current)
+
+| Milestone | State | Notes |
+|---|---|---|
+| M0 Plan | ✅ | |
+| M1 Foundations | ✅ | Avalonia 12 shell; unlock/create, tree, editor, settings, vault, snippets, SFTP sidebar, backups/restore, lock; shared services moved to `HostDeck.Desktop` (Windows unchanged) |
+| M2 Terminal | ✅ | `HostDeck.Terminal` engine (tested) + Avalonia control; verified with recorded htop/colour/Unicode output |
+| M3 Workspace & team | 🟡 | tabs, split view, detached windows, Ctrl+K, shortcuts, libraries via the shared view models work; **open:** drag & drop inside the tree and from the tree into panes, workspace polish, icon set (currently Unicode symbols) |
+| M4 VNC | ✅ | verified against x11vnc |
+| M5 RDP | ✅ | verified against FreeRDP's shadow server (TLS, certificate dialog, password via pipe); **open:** keyboard release by hotkey (click into HostDeck works), test on GNOME/Wayland with a Windows server, FreeRDP 2 fallback for Ubuntu 22.04 (FreeRDP 3 is required for now) |
+| M6 Packaging | ✅ | `.deb` (`packaging/linux/build-deb.sh`), AppImage via Velopack (in-app updates), `release-linux.yml` (manual trigger only) |
+| M7 Polish | ⏳ | Secret Service for "remember on this PC", lock with the desktop session, keyboard-release hotkey, docs |
+
+### Manual test checklist (real desktop)
+
+* Ubuntu 24.04 GNOME (Wayland) and 22.04 (X11): install `.deb`, start from the app grid, unlock an existing `.hdk`
+  copied from Windows, open a shared library and sync with Ctrl+S.
+* SSH: bash, nano, vim, htop, mc, tmux, less; paste rules; SFTP upload/download; snippets; multi-exec.
+* RDP to Windows Server (NLA, gateway, drive/clipboard redirection), resize the pane, click out/in of the session.
+* VNC; quick connect; Ctrl+K; split view; detached window; lock/unlock; restore a backup made on Windows.
+

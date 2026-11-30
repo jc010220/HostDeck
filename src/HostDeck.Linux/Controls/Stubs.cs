@@ -16,12 +16,3 @@ public sealed class RdpView : TextBlock
     }
 }
 
-public sealed class VncView : TextBlock
-{
-    public VncView(VncSessionViewModel vnc)
-    {
-        Text = $"VNC to {vnc.Tab.Connection.Hostname} – coming in a later milestone.";
-        HorizontalAlignment = HorizontalAlignment.Center;
-        VerticalAlignment = VerticalAlignment.Center;
-    }
-}

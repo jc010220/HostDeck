@@ -259,6 +259,8 @@ public class MainViewModelTests
         public Func<string, string?> PromptAnswer = _ => null;
         public string? Prompt(string title, string message, string defaultValue = "", bool secret = false) => PromptAnswer(message);
         public string? PickFolder(string title) => null;
+        public Func<IReadOnlyList<string>, int?> ChooseAnswer = _ => null;
+        public int? Choose(string title, string message, IReadOnlyList<string> options, int selected = 0) => ChooseAnswer(options);
         public Func<ConnectionEditorViewModel, bool> EditAnswer = e => e.Apply() is null;
         public bool EditConnection(ConnectionEditorViewModel editor) => EditAnswer(editor);
         public Func<SettingsViewModel, bool> SettingsAnswer = _ => true;

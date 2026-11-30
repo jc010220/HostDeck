@@ -61,6 +61,7 @@ If mRemoteNG is installed, HostDeck offers to import `%APPDATA%\mRemoteNG\confCo
 | Ctrl+L / Ctrl+F | Quick connect / filter the tree |
 | F2 / F4 / Del | Rename / properties / delete |
 | Ctrl+S | Sync all libraries |
+| Ctrl+click / Shift+click (in the tree) | Select several entries – right-click → “Assign login to N selected …” |
 | Ctrl+Z / Ctrl+Y (in the tree) | Undo / redo the last change (delete, move, rename, properties …; up to 30 steps) |
 | Ctrl+D (in the tree) | Duplicate connection: properties open right away so you only adjust name and host |
 | Ctrl+N / Ctrl+Shift+N | New connection / new folder |

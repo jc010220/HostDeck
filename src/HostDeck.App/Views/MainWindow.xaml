@@ -197,6 +197,7 @@
                               SelectedItemChanged="OnTreeSelectedItemChanged" MouseDoubleClick="OnTreeDoubleClick"
                               KeyDown="OnTreeKeyDown" MouseLeftButtonDown="OnTreeEmptyAreaClick"
                               PreviewMouseRightButtonDown="OnTreeRightClick" ContextMenuOpening="OnTreeContextMenuOpening"
+                              PreviewMouseLeftButtonDown="OnTreePreviewLeftClick"
                               Background="Transparent" BorderThickness="0"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
                         <TreeView.ItemContainerStyle>
@@ -210,6 +211,8 @@
                         <TreeView.ContextMenu>
                             <ContextMenu>
                                 <!-- Sichtbarkeit je nach Ziel (Verbindung / Ordner / Team-Ordner / leere Fläche): OnTreeContextMenuOpening -->
+                                <MenuItem x:Name="MenuAssignLogin" Header="Assign login to selected …" Command="{Binding AssignLoginToSelectionCommand}" FontWeight="SemiBold" />
+                                <Separator x:Name="MenuSepMulti" />
                                 <MenuItem x:Name="MenuConnect" Header="Connect" InputGestureText="Enter" Click="OnMenuOpen" FontWeight="SemiBold" />
                                 <MenuItem x:Name="MenuOpenAll" Header="Open all in split view (up to 4)" Click="OnMenuOpenTiled" FontWeight="SemiBold" />
                                 <Separator x:Name="MenuSepOpen" />
@@ -230,6 +233,7 @@
                         </TreeView.ContextMenu>
                         <TreeView.ItemTemplate>
                             <HierarchicalDataTemplate DataType="{x:Type vm:TreeItemViewModel}" ItemsSource="{Binding Children}">
+                                <Border x:Name="MultiBox" CornerRadius="4" Padding="2,0" Background="Transparent">
                                 <StackPanel Orientation="Horizontal" Margin="0,1">
                                     <ui:SymbolIcon FontSize="16" Margin="0,0,8,0">
                                         <ui:SymbolIcon.Symbol>
@@ -243,7 +247,12 @@
                                     <TextBlock x:Name="NameText" Text="{Binding Name}" VerticalAlignment="Center" />
                                     <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="7,1,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
                                 </StackPanel>
+                                </Border>
                                 <HierarchicalDataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
+                                        <Setter TargetName="MultiBox" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                        <Setter TargetName="NameText" Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding Reachability}" Value="Online">
                                         <Setter TargetName="StatusDot" Property="Visibility" Value="Visible" />
                                         <Setter TargetName="StatusDot" Property="Fill" Value="#16C60C" />

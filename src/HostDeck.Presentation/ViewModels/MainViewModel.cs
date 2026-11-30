@@ -113,6 +113,35 @@ public sealed partial class MainViewModel : ObservableObject
         return CreateTab(tab.Connection, transient ? new CredentialVault() : SessionTree.Tree.Vault, transient);
     }
 
+    /// <summary>
+    /// Login aus dem Vault für alle markierten Einträge auf einmal setzen (Strg/Umschalt+Klick im Baum). Persönlich –
+    /// auch in Bibliotheken bleibt die Zuweisung lokal und geht nie in die gemeinsame Datei.
+    /// </summary>
+    [RelayCommand]
+    private void AssignLoginToSelection()
+    {
+        var items = SessionTree.MultiSelection;
+        if (items.Count == 0 && SessionTree.SelectedItem is { } single) items = [single];
+        if (items.Count == 0) return;
+        var vault = SessionTree.Tree.Vault.Items.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var options = new List<string> { "(none – inherit from folder or ask when connecting)" };
+        options.AddRange(vault.Select(c => $"{c.Name}  ({c.DisplayUser})"));
+        var current = items.Select(i => i.Node.Settings.CredentialId).Distinct().ToList();
+        var preselect = current is [{ } id] ? vault.FindIndex(c => c.Id == id) + 1 : 0;
+        if (_dialogs.Choose("Assign login", $"Login for {items.Count} selected entr{(items.Count == 1 ? "y" : "ies")}:", options, Math.Max(preselect, 0)) is not { } choice)
+            return;
+        Guid? credential = choice == 0 ? null : vault[choice - 1].Id;
+        foreach (var item in items)
+        {
+            item.Node.Settings.CredentialId = credential;
+            item.RefreshDisplay();
+        }
+        Persist();
+        StatusText = credential is null
+            ? $"Login removed from {items.Count} entr{(items.Count == 1 ? "y" : "ies")}"
+            : $"Login “{vault[choice - 1].Name}” assigned to {items.Count} entr{(items.Count == 1 ? "y" : "ies")}";
+    }
+
     /// <summary>Bereich (und Fenster) einer angeklickten Sitzung aktivieren – für den blauen Rahmen und Tastenkürzel.</summary>
     public void ActivateTab(SessionTabViewModel tab)
     {

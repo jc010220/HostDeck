@@ -53,6 +53,8 @@ public sealed partial class TreeItemViewModel : ObservableObject
     /// <summary>Erreichbarkeit des Dienst-Ports (nur Verbindungen).</summary>
     [ObservableProperty] private Services.Reachability _reachability;
     [ObservableProperty] private string _subtitle = "";
+    /// <summary>Teil einer Mehrfachauswahl (Strg/Umschalt+Klick).</summary>
+    [ObservableProperty] private bool _isMultiSelected;
 
     partial void OnIsExpandedChanged(bool value)
     {
@@ -126,6 +128,52 @@ public sealed partial class SessionTreeViewModel : ObservableObject
     }
 
     public IEnumerable<TreeItemViewModel> AllItems => Items.SelectMany(i => i.SelfAndDescendants());
+
+    // ---- Mehrfachauswahl (Strg+Klick einzeln, Umschalt+Klick Bereich) ----
+    private TreeItemViewModel? _anchor;
+
+    public IReadOnlyList<TreeItemViewModel> MultiSelection => AllItems.Where(i => i.IsMultiSelected).ToList();
+
+    /// <summary>Sichtbare Einträge in Anzeigereihenfolge (nur aufgeklappte Ordner).</summary>
+    private IEnumerable<TreeItemViewModel> DisplayOrder()
+    {
+        IEnumerable<TreeItemViewModel> Walk(IEnumerable<TreeItemViewModel> items)
+        {
+            foreach (var i in items.Where(i => i.IsVisible))
+            {
+                yield return i;
+                if (i.IsFolder && i.IsExpanded) foreach (var c in Walk(i.Children)) yield return c;
+            }
+        }
+        return Walk(Items);
+    }
+
+    public void ToggleMultiSelect(TreeItemViewModel item)
+    {
+        // Erster Strg+Klick: der bisher markierte Eintrag gehört mit zur Auswahl
+        if (!AllItems.Any(i => i.IsMultiSelected) && SelectedItem is { } current && current != item) current.IsMultiSelected = true;
+        item.IsMultiSelected = !item.IsMultiSelected;
+        _anchor = item;
+        OnPropertyChanged(nameof(MultiSelection));
+    }
+
+    public void SelectRange(TreeItemViewModel item)
+    {
+        var from = _anchor ?? SelectedItem ?? item;
+        var order = DisplayOrder().ToList();
+        int a = order.IndexOf(from), b = order.IndexOf(item);
+        if (a < 0 || b < 0) { ToggleMultiSelect(item); return; }
+        foreach (var i in AllItems) i.IsMultiSelected = false;
+        for (var k = Math.Min(a, b); k <= Math.Max(a, b); k++) order[k].IsMultiSelected = true;
+        OnPropertyChanged(nameof(MultiSelection));
+    }
+
+    public void ClearMultiSelection()
+    {
+        foreach (var i in AllItems.Where(i => i.IsMultiSelected)) i.IsMultiSelected = false;
+        _anchor = null;
+        OnPropertyChanged(nameof(MultiSelection));
+    }
 
     public TreeItemViewModel? FindByNode(TreeNode node) => AllItems.FirstOrDefault(i => i.Node == node);
 

@@ -30,6 +30,9 @@ public interface IDialogService
     /// <summary>Freie Eingabe (z. B. Ordnername, OTP-Code); <c>null</c> = abgebrochen.</summary>
     string? Prompt(string title, string message, string defaultValue = "", bool secret = false);
 
+    /// <summary>Auswahl aus einer Liste; null = abgebrochen, sonst Index der gewählten Option.</summary>
+    int? Choose(string title, string message, IReadOnlyList<string> options, int selected = 0) => null;
+
     /// <summary>Lokalen Zielordner wählen.</summary>
     string? PickFolder(string title);
 

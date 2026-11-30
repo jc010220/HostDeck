@@ -19,6 +19,7 @@ public sealed class App : Application
     private StoreAdapter? _store;
     private BackupService? _backups;
     private LockService? _lock;
+    private UpdateService? _updates;
     private MainViewModel? _viewModel;
 
     /// <summary>Hauptfenster (für Tastenkürzel aus abgelösten Fenstern).</summary>
@@ -60,9 +61,11 @@ public sealed class App : Application
 
             var dialogs = new LinuxDialogService();
             var viewModel = _viewModel = new MainViewModel(dialogs, settingsStore, theme, _store);
-            viewModel.AppVersion = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
-            viewModel.CheckForUpdatesAction = () => dialogs.ShowInfo("Updates",
-                "Linux builds are updated with the package (.deb: apt) or the AppImage updater. In-app updates for the AppImage follow in a later version.");
+            // Updates über Velopack – nur für das AppImage (das .deb-Paket aktualisiert apt)
+            _updates = new UpdateService(viewModel, dialogs, _store);
+            _updates.Register();
+            viewModel.AppVersion = _updates.CurrentVersion;
+            viewModel.CheckForUpdatesAction = () => _ = _updates.CheckAsync(interactive: true);
             viewModel.RestoreBackupAction = file => new BackupRestore(viewModel, _store!, _backups, () => { _store = null; }).Run(file);
             _lock = new LockService(viewModel, pw => _store?.VerifyMasterPassword(pw) == true);
             viewModel.LockAction = () => _lock.Lock();
@@ -97,6 +100,7 @@ public sealed class App : Application
             });
             await viewModel.InitializeAsync(mRemoteNgDefaultFile: null); // mRemoteNG gibt es unter Linux nicht
             Log.Info("Startup complete");
+            _ = _updates!.CheckOnStartupAsync();
             // Datei per Kommandozeile / „Öffnen mit“ (z. B. hostdeck confCons.xml)
             if (args is [var path, ..] && File.Exists(path)) await viewModel.TryImportAsync(path);
         }
@@ -152,6 +156,7 @@ public sealed class App : Application
 
     private void OnExit()
     {
+        _updates?.ApplyOnExit();
         _backups?.Dispose();
         _lock?.Dispose();
         _store?.Dispose();

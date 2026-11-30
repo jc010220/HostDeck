@@ -11,6 +11,8 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // Velopack (AppImage): Update-Hooks laufen vor allem anderen und beenden den Prozess in diesen Fällen selbst
+        Velopack.VelopackApp.Build().Run();
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("Unhandled exception", (Exception)e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("Background task", e.Exception); e.SetObserved(); };
         HostDeck.Presentation.Services.AppLog.Sink = Log.Error;

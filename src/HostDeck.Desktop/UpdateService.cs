@@ -4,7 +4,7 @@ using HostDeck.Presentation.ViewModels;
 using Velopack;
 using Velopack.Sources;
 
-namespace HostDeck.App.Services;
+namespace HostDeck.Desktop;
 
 /// <summary>
 /// Automatische Updates über Velopack. Quelle frei wählbar: Netzwerkfreigabe/Ordner (empfohlen im Unternehmen),
@@ -92,7 +92,9 @@ public sealed class UpdateService(MainViewModel vm, IDialogService dialogs, ICon
         }
         if (!manager.IsInstalled)
         {
-            if (interactive) dialogs.ShowInfo("Updates", "This copy of HostDeck was not installed via the installer (portable) – automatic updates are only available for installed versions.");
+            if (interactive) dialogs.ShowInfo("Updates", OperatingSystem.IsWindows()
+                ? "This copy of HostDeck was not installed via the installer (portable) – automatic updates are only available for installed versions."
+                : "Automatic updates are only available for the AppImage. HostDeck installed from the .deb package is updated with the package (apt).");
             return;
         }
         try

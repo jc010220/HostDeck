@@ -8,6 +8,9 @@
     <ProjectReference Include="..\HostDeck.Storage\HostDeck.Storage.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Velopack" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="HostDeck.Tests" />
   </ItemGroup>
 </Project>

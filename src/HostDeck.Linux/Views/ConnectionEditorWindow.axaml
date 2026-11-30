@@ -1,0 +1,127 @@
+<v:ModalWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:v="using:HostDeck.Linux.Views"
+               xmlns:vm="using:HostDeck.Presentation.ViewModels"
+               x:Class="HostDeck.Linux.Views.ConnectionEditorWindow"
+               x:DataType="vm:ConnectionEditorViewModel"
+               Title="Properties" Width="640" Height="660" MinHeight="480">
+    <v:ModalWindow.Styles>
+        <Style Selector="TextBlock.label">
+            <Setter Property="Margin" Value="0,10,0,4" />
+            <Setter Property="Opacity" Value="0.75" />
+        </Style>
+        <Style Selector="CheckBox.inherit">
+            <Setter Property="IsThreeState" Value="True" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="ToolTip.Tip" Value="Three states: on / off / ■ inherited" />
+        </Style>
+    </v:ModalWindow.Styles>
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" Margin="24,16,24,4" TextTrimming="CharacterEllipsis" />
+        <TextBlock DockPanel.Dock="Top" Margin="24,0,24,8" FontSize="11" Opacity="0.6"
+                   Text="Empty fields, “(inherited …)” and ■ take the value of the parent folder." />
+
+        <DockPanel DockPanel.Dock="Bottom" Margin="24,8,24,20">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button Content="Cancel" IsCancel="True" MinWidth="96" Click="OnCancel" />
+                <Button Content="Save" Classes="accent" IsDefault="True" MinWidth="110" Click="OnSave" />
+            </StackPanel>
+            <TextBlock x:Name="ErrorText" Foreground="#E81123" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </DockPanel>
+
+        <TabControl Margin="16,0">
+            <TabItem Header="General">
+                <ScrollViewer>
+                    <StackPanel Margin="8,4,8,8">
+                        <TextBlock Classes="label" Text="Name" />
+                        <TextBox x:Name="NameBox" Text="{Binding Name}" />
+                        <StackPanel IsVisible="{Binding IsConnection}">
+                            <TextBlock Classes="label" Text="Hostname / IP address" />
+                            <TextBox Text="{Binding Hostname}" FontFamily="monospace" />
+                        </StackPanel>
+                        <Grid IsVisible="{Binding IsConnection}" ColumnDefinitions="*,16,160">
+                            <StackPanel>
+                                <TextBlock Classes="label" Text="Protocol" />
+                                <ComboBox ItemsSource="{Binding ProtocolOptions}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Classes="label" Text="Port" />
+                                <TextBox Text="{Binding Port}" PlaceholderText="{Binding PortPlaceholder}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Classes="label" Text="Description" />
+                        <TextBox Text="{Binding Description}" PlaceholderText="{Binding DescriptionPlaceholder}" />
+                        <TextBlock Classes="label" Text="Tags (found by quick search, e.g. “prod, linux, dmz”)" />
+                        <TextBox Text="{Binding Tags}" PlaceholderText="{Binding TagsPlaceholder}" />
+                        <CheckBox Content="Favorite (shown first in quick search)" IsChecked="{Binding IsFavorite}" Margin="0,14,0,0" />
+                        <Border Margin="0,16,0,0" Padding="10" CornerRadius="6" Background="#20808080"
+                                IsVisible="{Binding HiddenFolderValues, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Remove" Margin="8,0,0,0" VerticalAlignment="Center" Command="{Binding ClearHiddenFolderValuesCommand}" />
+                                <TextBlock Text="{Binding HiddenFolderValues}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" />
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Login">
+                <ScrollViewer>
+                    <StackPanel Margin="8,4,8,8">
+                        <TextBlock Classes="label" Text="Credentials from the vault" />
+                        <ComboBox ItemsSource="{Binding CredentialOptions}" SelectedItem="{Binding Credential}" HorizontalAlignment="Stretch" />
+                        <TextBlock Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap" Opacity="0.6" Text="{Binding CredentialHint}" />
+                        <StackPanel IsVisible="{Binding IsConnection}">
+                            <TextBlock Classes="label" Text="Username" />
+                            <TextBox Text="{Binding Username}" PlaceholderText="{Binding UsernamePlaceholder}" />
+                            <TextBlock Classes="label" Text="Domain" />
+                            <TextBox Text="{Binding Domain}" PlaceholderText="{Binding DomainPlaceholder}" />
+                            <TextBlock Classes="label" Text="Password" />
+                            <CheckBox Content="Inherit password from folder" IsChecked="{Binding InheritPassword}" Margin="0,0,0,6" />
+                            <TextBox x:Name="PasswordInput" PasswordChar="•" IsEnabled="{Binding !InheritPassword}" />
+                            <CheckBox Content="Delete stored password" IsChecked="{Binding ClearPassword}" Margin="0,6,0,0" IsVisible="{Binding CanClearPassword}" />
+                            <TextBlock Text="{Binding PasswordHint}" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap" Opacity="0.6" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="RDP" IsVisible="{Binding ShowRdpTab}">
+                <ScrollViewer>
+                    <StackPanel Margin="8,4,8,8">
+                        <Border Background="#33E81123" BorderBrush="#E81123" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,8,0,0"
+                                IsVisible="{Binding SecurityWarning, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <TextBlock Text="{Binding SecurityWarning}" TextWrapping="Wrap" />
+                        </Border>
+                        <TextBlock Classes="label" Text="Resolution" />
+                        <ComboBox ItemsSource="{Binding ResolutionOptions}" SelectedItem="{Binding Resolution}" HorizontalAlignment="Stretch" />
+                        <StackPanel IsVisible="{Binding IsConnection}">
+                            <TextBlock Classes="label" Text="Color depth" />
+                            <ComboBox ItemsSource="{Binding ColorOptions}" SelectedItem="{Binding ColorDepth}" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                        <TextBlock Classes="label" Text="Server certificate" />
+                        <ComboBox ItemsSource="{Binding AuthLevelOptions}" SelectedItem="{Binding AuthLevel}" HorizontalAlignment="Stretch" />
+                        <StackPanel IsVisible="{Binding IsConnection}">
+                            <CheckBox Classes="inherit" Content="Network Level Authentication (NLA / CredSSP)" IsChecked="{Binding UseCredSsp}" />
+                            <CheckBox Classes="inherit" Content="Restricted Admin (no credentials on the server)" IsChecked="{Binding RestrictedAdmin}" />
+                            <CheckBox Classes="inherit" Content="Connect to console session (/admin)" IsChecked="{Binding ConsoleSession}" />
+                            <TextBlock Classes="label" Text="Redirection" FontWeight="SemiBold" />
+                            <CheckBox Classes="inherit" Content="Clipboard" IsChecked="{Binding RedirectClipboard}" />
+                            <CheckBox Classes="inherit" Content="Printers" IsChecked="{Binding RedirectPrinters}" />
+                            <CheckBox Classes="inherit" Content="Send key combinations to the server (Alt+Tab, Super)" IsChecked="{Binding RedirectKeys}" />
+                        </StackPanel>
+                        <TextBlock Classes="label" Text="Drives" />
+                        <ComboBox ItemsSource="{Binding DriveOptions}" SelectedItem="{Binding Drives}" HorizontalAlignment="Stretch" />
+                        <StackPanel IsVisible="{Binding IsConnection}">
+                            <TextBlock Classes="label" Text="Audio" />
+                            <ComboBox ItemsSource="{Binding SoundOptions}" SelectedItem="{Binding Sound}" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                        <TextBlock Classes="label" Text="RD Gateway" FontWeight="SemiBold" />
+                        <ComboBox ItemsSource="{Binding GatewayUsageOptions}" SelectedItem="{Binding GatewayUsage}" HorizontalAlignment="Stretch" />
+                        <TextBox Text="{Binding GatewayHost}" PlaceholderText="{Binding GatewayHostPlaceholder}" Margin="0,6,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</v:ModalWindow>

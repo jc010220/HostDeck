@@ -1,0 +1,387 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using HostDeck.Linux.Services;
+using HostDeck.Presentation.Snippets;
+using HostDeck.Presentation.ViewModels;
+using HostDeck.Protocols.Ssh;
+
+namespace HostDeck.Linux.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly MainViewModel _vm = null!;
+
+    public MainWindow() => InitializeComponent(); // für den XAML-Loader
+
+    public MainWindow(MainViewModel viewModel)
+    {
+        _vm = viewModel;
+        DataContext = viewModel;
+        InitializeComponent();
+
+        WorkspaceView.Attach(viewModel, viewModel.Workspace);
+        SetSidebarVisible(!viewModel.Settings.SidebarCollapsed, save: false);
+        AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        SidebarSplitter.DragCompleted += (_, _) =>
+        {
+            _vm.Settings.SidebarWidth = MainArea.ColumnDefinitions[0].ActualWidth;
+            _vm.SaveSettings();
+        };
+        // Ordner aufgeklappt ⇒ Online-Status der jetzt sichtbaren Verbindungen gleich prüfen
+        SessionTreeView.AddHandler(TreeViewItem.ExpandedEvent, (_, _) => _vm.Reachability?.Invalidate());
+        SidebarPanel.GotFocus += (_, _) => { };
+        SidebarPanel.LostFocus += OnSidebarLostFocus;
+
+        viewModel.DetachedWindowRequested += workspace => new SessionWindow(viewModel, workspace).Show();
+        Activated += (_, _) => viewModel.FocusedWorkspace = viewModel.Workspace;
+        RestorePlacement(viewModel.Settings.MainWindow);
+        Closing += (_, _) =>
+        {
+            SavePlacement();
+            _vm.CaptureWorkspaceForShutdown(); // vor dem Schließen der Zusatzfenster (deren Tabs wandern sonst hierher)
+            foreach (var w in SessionWindow.Open.ToList()) w.Close();
+        };
+    }
+
+    // ---- Tastenkürzel -------------------------------------------------------------------------------
+
+    /// <summary>Liegt der Tastaturfokus im Terminal? Dann gehören Strg+K/L/O/N/S … der Shell bzw. nano.</summary>
+    internal static bool IsInTerminal(object? source) =>
+        source is Visual v && (v is Controls.TerminalControl || v.FindAncestorOfType<Controls.TerminalControl>() is not null);
+
+    private static bool IsTextInput(object? source) =>
+        source is TextBox or AutoCompleteBox || source is Visual v && v.FindAncestorOfType<TextBox>() is not null;
+
+    /// <summary>App-Kürzel – läuft vor allen Steuerelementen (Tunnel), damit sie überall greifen.</summary>
+    internal void OnPreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (HandleShortcut(e.Key, e.KeyModifiers, e.Source, sender as Window ?? this)) e.Handled = true;
+    }
+
+    internal bool HandleShortcut(Key key, KeyModifiers mods, object? source, Window window)
+    {
+        const KeyModifiers Ctrl = KeyModifiers.Control, CtrlShift = KeyModifiers.Control | KeyModifiers.Shift, CtrlAlt = KeyModifiers.Control | KeyModifiers.Alt;
+        var workspace = _vm.FocusedWorkspace;
+        // Immer (auch im Terminal)
+        switch (key)
+        {
+            case Key.K or Key.P when mods == CtrlShift: ShowPalette(window); return true;
+            case Key.L when mods == CtrlAlt: _vm.LockNowCommand.Execute(null); return true;
+            case Key.OemComma when mods == Ctrl: _vm.OpenSettingsCommand.Execute(null); return true;
+            case Key.Tab when mods == Ctrl: workspace.SelectNextTab(); return true;
+            case Key.Tab when mods == CtrlShift: workspace.SelectNextTab(backwards: true); return true;
+            case Key.W when mods == CtrlShift: workspace.Close(workspace.ActiveTab); return true; // Strg+W bleibt „Wort löschen“
+            case Key.M when mods == CtrlShift: _vm.ToggleMultiExecutionCommand.Execute(null); return true;
+            case Key.D when mods == CtrlShift: _vm.DuplicateInSplitView(workspace.ActiveTab); return true;
+            case Key.L when mods == CtrlShift: FocusQuickConnect(); return true;
+            case Key.B when mods == CtrlShift: ToggleSidebar(); return true;
+            case Key.Right when mods == CtrlAlt: _vm.Workspace.FocusNextPane(); return true;
+            case Key.D1 or Key.NumPad1 when mods == CtrlShift: _vm.Workspace.SetLayout(WorkspaceLayout.Single); return true;
+            case Key.D2 or Key.NumPad2 when mods == CtrlShift: _vm.Workspace.SetLayout(WorkspaceLayout.TwoColumns); return true;
+            case Key.D3 or Key.NumPad3 when mods == CtrlShift: _vm.Workspace.SetLayout(WorkspaceLayout.TwoRows); return true;
+            case Key.D4 or Key.NumPad4 when mods == CtrlShift: _vm.Workspace.SetLayout(WorkspaceLayout.Grid); return true;
+            case Key.F when mods == Ctrl: FocusSearch(); return true; // wie unter Windows auch aus dem Terminal
+        }
+        if (IsInTerminal(source)) return false;
+        switch (key)
+        {
+            case Key.K when mods == Ctrl: ShowPalette(window); return true;
+            case Key.S when mods == Ctrl: if (_vm.HasTeamLibrary) _vm.SyncTeamCommand.Execute(null); return true;
+            case Key.L when mods == Ctrl: FocusQuickConnect(); return true;
+            case Key.O when mods == Ctrl: _vm.ImportMRemoteNGCommand.Execute(null); return true;
+            case Key.N when mods == Ctrl: _vm.NewConnectionCommand.Execute(null); return true;
+            case Key.N when mods == CtrlShift: _vm.NewFolderCommand.Execute(null); return true;
+        }
+        // In Textfeldern bleibt Strg+Z/Y deren eigenes Rückgängig
+        if (IsTextInput(source)) return false;
+        switch (key)
+        {
+            case Key.Z when mods == Ctrl: _vm.UndoCommand.Execute(null); return true;
+            case Key.Y when mods == Ctrl:
+            case Key.Z when mods == CtrlShift: _vm.RedoCommand.Execute(null); return true;
+        }
+        return false;
+    }
+
+    public void ShowPalette() => ShowPalette(this);
+
+    public void ShowPalette(Window owner)
+    {
+        if (CommandPaletteWindow.IsOpen) return;
+        new CommandPaletteWindow(_vm).Show(owner);
+    }
+
+    private void OnPaletteButton(object? sender, RoutedEventArgs e) => ShowPalette();
+
+    private void OnSecurityMenu(object? sender, RoutedEventArgs e) => SecurityButton.ContextMenu?.Open(SecurityButton);
+
+    private void OnLayoutSingle(object? sender, RoutedEventArgs e) => _vm.Workspace.SetLayout(WorkspaceLayout.Single);
+    private void OnLayoutColumns(object? sender, RoutedEventArgs e) => _vm.Workspace.SetLayout(WorkspaceLayout.TwoColumns);
+    private void OnLayoutRows(object? sender, RoutedEventArgs e) => _vm.Workspace.SetLayout(WorkspaceLayout.TwoRows);
+    private void OnLayoutGrid(object? sender, RoutedEventArgs e) => _vm.Workspace.SetLayout(WorkspaceLayout.Grid);
+
+    // ---- Snippets ------------------------------------------------------------------------------------
+
+    private Snippet? SelectedSnippet => SnippetList.SelectedItem as Snippet;
+
+    private void OnSnippetRun(object? sender, TappedEventArgs e) => _vm.Snippets.Run(SelectedSnippet);
+
+    private void OnSnippetKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { _vm.Snippets.Run(SelectedSnippet); e.Handled = true; }
+        if (e.Key == Key.Delete) { OnSnippetDelete(sender, e); e.Handled = true; }
+    }
+
+    private void OnSnippetAdd(object? sender, RoutedEventArgs e)
+    {
+        var snippets = _vm.Snippets;
+        var snippet = new Snippet();
+        var dialog = new SnippetDialog(snippet, snippets.TeamAvailable && !snippets.TeamReadOnly);
+        if (dialog.ShowModal(this) == true)
+            snippets.Add(snippet.Name, snippet.Command, snippet.Category, snippet.Execute, team: dialog.Shared);
+    }
+
+    private void OnSnippetEdit(object? sender, RoutedEventArgs e)
+    {
+        if (SelectedSnippet is not { } s) return;
+        var snippets = _vm.Snippets;
+        if (!snippets.CanEdit(s))
+        {
+            new MessageDialog("Snippets", "This team snippet is read-only here (its library is set to read-only).").ShowModal(this);
+            return;
+        }
+        var dialog = new SnippetDialog(s, snippets.TeamAvailable && !snippets.TeamReadOnly);
+        if (dialog.ShowModal(this) == true) snippets.SetShared(s, dialog.Shared);
+    }
+
+    private void OnSnippetDelete(object? sender, RoutedEventArgs e)
+    {
+        if (SelectedSnippet is not { } s) return;
+        if (!_vm.Snippets.CanEdit(s))
+        {
+            new MessageDialog("Snippets", "This team snippet is read-only here (its library is set to read-only).").ShowModal(this);
+            return;
+        }
+        var question = s.IsTeam ? $"Delete team snippet “{s.Name}” for everyone?" : $"Delete snippet “{s.Name}”?";
+        if (new MessageDialog("Snippets", question, question: true).ShowModal(this) == true) _vm.Snippets.Remove(s);
+    }
+
+    // ---- SFTP-Seitenleiste ---------------------------------------------------------------------------
+
+    private SftpBrowserViewModel? Sftp => _vm.ActiveSftp;
+    private List<object> SftpSelection => SftpList.SelectedItems?.Cast<object>().ToList() ?? [];
+
+    private void OnSftpPathKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && Sftp is { } sftp) { _ = sftp.NavigateAsync((SftpPath.Text ?? "").Trim()); e.Handled = true; }
+    }
+
+    private void OnSftpDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (SftpList.SelectedItem is RemoteEntry entry) Sftp?.OpenCommand.Execute(entry);
+    }
+
+    private void OnSftpOpen(object? sender, RoutedEventArgs e)
+    {
+        if (SftpList.SelectedItem is RemoteEntry entry) Sftp?.OpenCommand.Execute(entry);
+    }
+
+    private void OnSftpDownload(object? sender, RoutedEventArgs e) => Sftp?.DownloadCommand.Execute(SftpSelection);
+    private void OnSftpDelete(object? sender, RoutedEventArgs e) => Sftp?.DeleteCommand.Execute(SftpSelection);
+    private void OnSftpRename(object? sender, RoutedEventArgs e) => Sftp?.RenameCommand.Execute(SftpList.SelectedItem);
+
+    private void OnSftpUpload(object? sender, RoutedEventArgs e)
+    {
+        var files = LinuxDialogService.OpenFiles("Upload files");
+        if (files.Count > 0 && Sftp is { } sftp) _ = sftp.UploadAsync(files.ToArray());
+    }
+
+    // ---- Quick-Connect / Suche ----------------------------------------------------------------------
+
+    private void OnQuickConnectKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && !QuickConnectBox.IsDropDownOpen)
+        {
+            _vm.QuickConnectCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            _vm.QuickConnectText = "";
+            e.Handled = true;
+        }
+    }
+
+    private void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape:
+                _vm.SessionTree.FilterText = "";
+                e.Handled = true;
+                break;
+            case Key.Down: // in die Trefferliste springen
+                var first = _vm.SessionTree.AllItems.FirstOrDefault(i => i.IsVisible && (i.IsMatch || !i.IsFolder));
+                if (first is not null) first.IsSelected = true;
+                SessionTreeView.Focus();
+                e.Handled = true;
+                break;
+            case Key.Enter: // ersten Treffer öffnen
+                var match = _vm.SessionTree.AllItems.FirstOrDefault(i => i.IsVisible && !i.IsFolder);
+                if (match is not null) _vm.OpenCommand.Execute(match);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    // ---- Session-Tree --------------------------------------------------------------------------------
+
+    private void OnTreeContextMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        var item = _vm.SessionTree.SelectedItem;
+        var isConnection = item is { IsFolder: false };
+        var isTeamRoot = item is { IsTeam: true };
+        var isFolder = item is { IsFolder: true } && !isTeamRoot;
+
+        MenuConnect.IsVisible = isConnection;
+        MenuOpenAll.IsVisible = isFolder || isTeamRoot;
+        MenuSepOpen.IsVisible = item is not null;
+        MenuNewPersonal.IsVisible = item is null || isTeamRoot || item.Node.Ancestors().Any(a => a.Extensions.ContainsKey(HostDeck.Core.Sync.TreeMerge.TeamContainerKey));
+        MenuSepEdit.IsVisible = item is not null;
+        MenuProperties.IsVisible = MenuRename.IsVisible = MenuDuplicate.IsVisible = MenuDelete.IsVisible = isConnection || isFolder;
+        MenuTeamSync.IsVisible = MenuTeamPassword.IsVisible = MenuTeamDiscard.IsVisible = MenuTeamRemovePassword.IsVisible = MenuTeamDisconnect.IsVisible = isTeamRoot;
+    }
+
+    private void OnTreeDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        // Nur auf Verbindungen auswerten; Ordner klappen per Standardverhalten auf/zu
+        if (e.Source is not StyledElement { DataContext: TreeItemViewModel { IsFolder: false } clicked }) return;
+        _vm.OpenCommand.Execute(clicked);
+        e.Handled = true;
+    }
+
+    private void OnTreeKeyDown(object? sender, KeyEventArgs e)
+    {
+        var item = _vm.SessionTree.SelectedItem;
+        if (item is null) return;
+        switch (e.Key)
+        {
+            case Key.Enter: _vm.OpenCommand.Execute(item); e.Handled = true; break;
+            case Key.Delete: ConfirmDelete(item); e.Handled = true; break;
+            case Key.F2: _vm.RenameCommand.Execute(item); e.Handled = true; break;
+            case Key.F4: _vm.EditItemCommand.Execute(item); e.Handled = true; break;
+            case Key.D when e.KeyModifiers == KeyModifiers.Control: _vm.DuplicateCommand.Execute(item); e.Handled = true; break;
+        }
+    }
+
+    private void OnMenuOpen(object? sender, RoutedEventArgs e) => _vm.OpenCommand.Execute(_vm.SessionTree.SelectedItem);
+
+    private void OnMenuOpenTiled(object? sender, RoutedEventArgs e)
+    {
+        var item = _vm.SessionTree.SelectedItem;
+        _vm.OpenAllTiledCommand.Execute(item?.IsFolder == true ? item : item?.Parent);
+    }
+
+    private void OnMenuEdit(object? sender, RoutedEventArgs e) => _vm.EditItemCommand.Execute(_vm.SessionTree.SelectedItem);
+    private void OnMenuRename(object? sender, RoutedEventArgs e) => _vm.RenameCommand.Execute(_vm.SessionTree.SelectedItem);
+    private void OnMenuDuplicate(object? sender, RoutedEventArgs e) => _vm.DuplicateCommand.Execute(_vm.SessionTree.SelectedItem);
+
+    private void OnMenuDelete(object? sender, RoutedEventArgs e)
+    {
+        if (_vm.SessionTree.SelectedItem is { } item) ConfirmDelete(item);
+    }
+
+    private void ConfirmDelete(TreeItemViewModel item)
+    {
+        var what = item.IsFolder ? $"the folder “{item.Name}” with all its entries" : $"the connection “{item.Name}”";
+        if (new MessageDialog("Delete", $"Delete {what}?", question: true).ShowModal(this) == true) _vm.DeleteCommand.Execute(item);
+    }
+
+    // ---- Seitenleiste ein-/ausklappen ---------------------------------------------------------------
+
+    private bool _sidebarTemporary;
+
+    private void OnSidebarToggle(object? sender, RoutedEventArgs e) => SetSidebarVisible(SidebarToggle.IsChecked == true);
+    private void ToggleSidebar() => SetSidebarVisible(!SidebarPanel.IsVisible);
+
+    private void ShowSidebarTemporarily()
+    {
+        if (SidebarPanel.IsVisible) return;
+        SetSidebarVisible(true, save: false);
+        _sidebarTemporary = true;
+    }
+
+    private void OnSidebarLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (!_sidebarTemporary) return;
+        // Dropdown/Kontextmenü: Fokus liegt kurz in einem Popup ⇒ erst danach prüfen
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_sidebarTemporary || SidebarPanel.IsKeyboardFocusWithin || QuickConnectBox.IsDropDownOpen) return;
+            _sidebarTemporary = false;
+            SetSidebarVisible(false, save: false);
+        }, DispatcherPriority.Background);
+    }
+
+    private void FocusQuickConnect()
+    {
+        ShowSidebarTemporarily();
+        SidebarTabs.SelectedIndex = 0;
+        Dispatcher.UIThread.Post(() => QuickConnectBox.Focus(), DispatcherPriority.Input);
+    }
+
+    private void FocusSearch()
+    {
+        ShowSidebarTemporarily();
+        SidebarTabs.SelectedIndex = 0;
+        Dispatcher.UIThread.Post(() => { SearchBox.Focus(); SearchBox.SelectAll(); }, DispatcherPriority.Input);
+    }
+
+    private void SetSidebarVisible(bool visible, bool save = true)
+    {
+        if (save) _sidebarTemporary = false;
+        SidebarPanel.IsVisible = visible;
+        SidebarSplitter.IsVisible = visible;
+        var columns = MainArea.ColumnDefinitions;
+        columns[0].MinWidth = visible ? 200 : 0;
+        columns[0].MaxWidth = visible ? 700 : 0;
+        columns[0].Width = visible ? new GridLength(Math.Clamp(_vm.Settings.SidebarWidth, 200, 700)) : new GridLength(0);
+        columns[1].Width = new GridLength(visible ? 6 : 0);
+        SidebarToggle.IsChecked = visible;
+        if (!save || _vm.Settings.SidebarCollapsed == !visible) return;
+        _vm.Settings.SidebarCollapsed = !visible;
+        _vm.SaveSettings();
+    }
+
+    // ---- Fensterposition merken -------------------------------------------------------------------
+
+    private void RestorePlacement(HostDeck.Presentation.Services.WindowPlacement? p)
+    {
+        if (p is null || p.Width < MinWidth || p.Height < MinHeight) return;
+        Width = p.Width;
+        Height = p.Height;
+        // Position nur, wenn sie auf einem vorhandenen Bildschirm liegt (unter Wayland bestimmt der Compositor sie ohnehin)
+        var title = new PixelRect((int)p.Left, (int)p.Top, (int)p.Width, 40);
+        if (Screens.All.Any(s => s.WorkingArea.Intersect(title).Width >= 100))
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = new PixelPoint((int)p.Left, (int)p.Top);
+        }
+        if (p.Maximized) Opened += (_, _) => WindowState = WindowState.Maximized;
+    }
+
+    private void SavePlacement()
+    {
+        if (WindowState == WindowState.Minimized) return;
+        var maximized = WindowState == WindowState.Maximized;
+        var previous = _vm.Settings.MainWindow;
+        _vm.Settings.MainWindow = maximized && previous is not null
+            ? new HostDeck.Presentation.Services.WindowPlacement { Left = previous.Left, Top = previous.Top, Width = previous.Width, Height = previous.Height, Maximized = true }
+            : new HostDeck.Presentation.Services.WindowPlacement { Left = Position.X, Top = Position.Y, Width = Width, Height = Height, Maximized = maximized };
+        _vm.SaveSettings();
+    }
+}

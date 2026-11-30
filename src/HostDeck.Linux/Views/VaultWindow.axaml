@@ -1,0 +1,56 @@
+<v:ModalWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:v="using:HostDeck.Linux.Views"
+               xmlns:vm="using:HostDeck.Presentation.ViewModels"
+               xmlns:m="using:HostDeck.Core.Model"
+               x:Class="HostDeck.Linux.Views.VaultWindow"
+               x:DataType="vm:CredentialVaultViewModel"
+               Title="Credentials (vault)" Width="900" Height="620" MinWidth="640" MinHeight="420">
+    <Grid ColumnDefinitions="320,16,*" Margin="16">
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                <Button Content="+ New" Command="{Binding AddCommand}" />
+                <Button Content="Delete" Click="OnRemove" IsEnabled="{Binding HasSelection}" />
+                <Button Content="Clean up …" Click="OnCleanUp" ToolTip.Tip="Merge identical credentials (e.g. from mRemoteNG imports) and remove unused ones" />
+            </StackPanel>
+            <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Text="{Binding Filter}" PlaceholderText="Search …  (Ctrl+F)" Margin="0,0,0,6" />
+            <TextBlock DockPanel.Dock="Bottom" FontSize="11" Opacity="0.6" Margin="2,6,0,0">
+                <Run Text="{Binding VisibleItems.Count}" /><Run Text=" of " /><Run Text="{Binding Items.Count}" /><Run Text=" entries" />
+            </TextBlock>
+            <ListBox x:Name="VaultList" ItemsSource="{Binding VisibleItems}" SelectedItem="{Binding Selected}" SelectionMode="Multiple" KeyDown="OnListKeyDown">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="m:Credential">
+                        <StackPanel Margin="0,2">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding DisplayUser}" FontSize="11" Opacity="0.7" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+        <ScrollViewer Grid.Column="2" IsEnabled="{Binding HasSelection}">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Name" Opacity="0.75" />
+                <TextBox Text="{Binding Name}" />
+                <TextBlock Text="Username" Opacity="0.75" Margin="0,6,0,0" />
+                <TextBox Text="{Binding Username}" />
+                <TextBlock Text="Domain" Opacity="0.75" Margin="0,6,0,0" />
+                <TextBox Text="{Binding Domain}" />
+                <TextBlock Text="Password (leave empty = unchanged)" Opacity="0.75" Margin="0,6,0,0" />
+                <TextBox x:Name="PasswordInput" PasswordChar="•" />
+                <TextBlock Text="Private SSH key (OpenSSH/PEM, optional)" Opacity="0.75" Margin="0,6,0,0" />
+                <TextBox Text="{Binding PrivateKey}" AcceptsReturn="True" Height="110" FontFamily="monospace" FontSize="11" />
+                <Button Content="Load key file …" Click="OnLoadKey" />
+                <TextBlock Text="Key passphrase (leave empty = unchanged)" Opacity="0.75" Margin="0,6,0,0" />
+                <TextBox x:Name="PassphraseInput" PasswordChar="•" />
+                <TextBlock Text="Notes" Opacity="0.75" Margin="0,6,0,0" />
+                <TextBox Text="{Binding Notes}" AcceptsReturn="True" Height="60" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding UsageText}" Margin="0,10,0,0" FontSize="11" Opacity="0.6" />
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
+                    <Button Content="Save entry" Classes="accent" Click="OnSave" />
+                    <Button Content="Close" IsCancel="True" Click="OnClose" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</v:ModalWindow>

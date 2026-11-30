@@ -1,0 +1,297 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:HostDeck.Linux.Views"
+        xmlns:l="using:HostDeck.Linux"
+        xmlns:vm="using:HostDeck.Presentation.ViewModels"
+        xmlns:sn="using:HostDeck.Presentation.Snippets"
+        xmlns:ssh="using:HostDeck.Protocols.Ssh"
+        x:Class="HostDeck.Linux.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="HostDeck" Width="1440" Height="900" MinWidth="600" MinHeight="420"
+        WindowStartupLocation="CenterScreen">
+    <Window.Styles>
+        <Style Selector="StackPanel#Toolbar > Button, StackPanel#ToolbarRight > Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="StackPanel#Toolbar > ToggleButton">
+            <Setter Property="Padding" Value="8,5" />
+        </Style>
+        <Style Selector="TextBlock.secondary">
+            <Setter Property="Opacity" Value="0.7" />
+        </Style>
+        <Style Selector="TextBlock.tertiary">
+            <Setter Property="Opacity" Value="0.55" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style Selector="TabControl#SidebarTabs > TabItem">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="8,0" />
+        </Style>
+        <Style Selector="TreeViewItem" x:DataType="vm:TreeItemViewModel">
+            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+            <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+            <Setter Property="IsVisible" Value="{Binding IsVisible}" />
+            <Setter Property="ToolTip.Tip" Value="{Binding Subtitle}" />
+            <Setter Property="MinHeight" Value="26" />
+        </Style>
+    </Window.Styles>
+    <Grid RowDefinitions="Auto,*,Auto">
+        <!-- ===== Toolbar ===== -->
+        <DockPanel Margin="8,6,8,6">
+            <StackPanel x:Name="ToolbarRight" DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+                <Button Command="{Binding ToggleThemeCommand}" ToolTip.Tip="{Binding ThemeToolTip}" Content="◐" />
+                <Button x:Name="SecurityButton" ToolTip.Tip="Settings, backups, libraries  (Ctrl+,)" Content="⚙" Click="OnSecurityMenu">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Settings …" InputGesture="Ctrl+OemComma" Command="{Binding OpenSettingsCommand}" />
+                            <MenuItem Header="Manage credentials (vault) …" Command="{Binding ManageVaultCommand}" />
+                            <MenuItem Header="Change HostDeck master password …" Command="{Binding ChangeMasterPasswordCommand}" />
+                            <MenuItem Header="Create personal backup …" Command="{Binding BackupCommand}" />
+                            <MenuItem Header="Lock now" InputGesture="Ctrl+Alt+L" Command="{Binding LockNowCommand}" />
+                            <MenuItem Header="Remember on this PC (unlock without password)" ToggleType="CheckBox"
+                                      IsChecked="{Binding IsDeviceUnlockEnabled}" IsVisible="{Binding DeviceUnlockSupported}" />
+                            <Separator />
+                            <MenuItem Header="Connect library …" Command="{Binding ConnectTeamLibraryCommand}" />
+                            <MenuItem Header="Create new library file …" Command="{Binding CreateLibraryCommand}" />
+                            <MenuItem Header="Sync libraries" InputGesture="Ctrl+S" Command="{Binding SyncTeamCommand}" IsVisible="{Binding HasTeamLibrary}" />
+                            <MenuItem Header="Discard unsaved library changes …" Command="{Binding DiscardTeamChangesCommand}" IsVisible="{Binding HasTeamLibrary}" />
+                            <MenuItem Header="Set library password …" Command="{Binding SetTeamPasswordCommand}" IsVisible="{Binding HasTeamLibrary}" />
+                            <MenuItem Header="Remove library password …" Command="{Binding RemoveTeamPasswordCommand}" IsVisible="{Binding HasTeamLibrary}" />
+                            <MenuItem Header="Disconnect library …" Command="{Binding DisconnectTeamLibraryCommand}" IsVisible="{Binding HasTeamLibrary}" />
+                            <Separator />
+                            <MenuItem Header="{Binding StoreLocation, StringFormat='Database: {0}'}" IsEnabled="False" />
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button Click="OnPaletteButton" ToolTip.Tip="Quick search  (Ctrl+K)" Margin="0,0,8,0">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="🔍 Search …" Classes="secondary" />
+                        <Border Padding="5,0" CornerRadius="3" BorderThickness="1" BorderBrush="#40808080">
+                            <TextBlock Text="Ctrl+K" FontSize="11" Classes="secondary" />
+                        </Border>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+            <StackPanel x:Name="Toolbar" Orientation="Horizontal" Spacing="2">
+                <ToggleButton x:Name="SidebarToggle" IsChecked="True" Click="OnSidebarToggle" ToolTip.Tip="Show/hide sidebar  (Ctrl+Shift+B)" Content="☰" />
+                <Separator Width="1" Height="20" Margin="6,0" Background="#40808080" />
+                <Button Command="{Binding ImportMRemoteNGCommand}" ToolTip.Tip="Import mRemoteNG file (.xml)  (Ctrl+O)" Content="Import" />
+                <Button Command="{Binding ExportMRemoteNGCommand}" ToolTip.Tip="Export as mRemoteNG file" Content="Export" />
+                <Separator Width="1" Height="20" Margin="6,0" Background="#40808080" />
+                <Button Command="{Binding NewConnectionCommand}" ToolTip.Tip="New connection  (Ctrl+N)" Content="＋" />
+                <Button Command="{Binding NewFolderCommand}" ToolTip.Tip="New folder  (Ctrl+Shift+N)" Content="📁＋" />
+                <Separator Width="1" Height="20" Margin="6,0" Background="#40808080" />
+                <ToggleButton ToolTip.Tip="Single pane  (Ctrl+Shift+1)" Content="▢" Click="OnLayoutSingle"
+                              IsChecked="{Binding Workspace.Layout, Mode=OneWay, Converter={x:Static l:LayoutIs.Single}}" />
+                <ToggleButton ToolTip.Tip="Two panes – vertical  (Ctrl+Shift+2)" Content="◫" Click="OnLayoutColumns"
+                              IsChecked="{Binding Workspace.Layout, Mode=OneWay, Converter={x:Static l:LayoutIs.TwoColumns}}" />
+                <ToggleButton ToolTip.Tip="Two panes – horizontal  (Ctrl+Shift+3)" Content="⊟" Click="OnLayoutRows"
+                              IsChecked="{Binding Workspace.Layout, Mode=OneWay, Converter={x:Static l:LayoutIs.TwoRows}}" />
+                <ToggleButton ToolTip.Tip="Four panes  (Ctrl+Shift+4)" Content="⊞" Click="OnLayoutGrid"
+                              IsChecked="{Binding Workspace.Layout, Mode=OneWay, Converter={x:Static l:LayoutIs.Grid}}" />
+                <Separator Width="1" Height="20" Margin="6,0" Background="#40808080" />
+                <Button Command="{Binding SyncTeamCommand}" IsVisible="{Binding HasTeamLibrary}"
+                        ToolTip.Tip="Sync libraries: pull others' changes, save your own  (Ctrl+S)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="⟳ Team" />
+                        <Border Padding="5,0" CornerRadius="7" Background="{DynamicResource SystemAccentColor}"
+                                IsVisible="{Binding TeamPendingChanges, Converter={x:Static l:CountIsPositive.Instance}}">
+                            <TextBlock Text="{Binding TeamPendingChanges}" FontSize="11" Foreground="White" />
+                        </Border>
+                    </StackPanel>
+                </Button>
+                <ToggleButton IsChecked="{Binding IsMultiExecutionEnabled}" ToolTip.Tip="Multi-execution: send input to all terminal tabs  (Ctrl+Shift+M)"
+                              Content="⌨ Multi-Exec" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- ===== Hauptbereich ===== -->
+        <Grid x:Name="MainArea" Grid.Row="1" Margin="8,0,8,0" ColumnDefinitions="300,6,*">
+            <Border x:Name="SidebarPanel" CornerRadius="6" Padding="6" BorderBrush="#30808080" BorderThickness="1">
+                <TabControl x:Name="SidebarTabs" Padding="0,6,0,0">
+                    <TabItem Header="Sessions">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                <ComboBox DockPanel.Dock="Left" Width="96" Margin="0,0,6,0"
+                                          ItemsSource="{Binding QuickConnectProtocols}" SelectedItem="{Binding QuickConnectProtocol}"
+                                          ToolTip.Tip="Protocol for quick connect. Auto: from the input (rdp …, ssh …), a known port (:3389 = RDP, :22 = SSH, :5900 = VNC …) or the default in the settings.">
+                                    <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:QuickConnectProtocolOption"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <AutoCompleteBox x:Name="QuickConnectBox" Text="{Binding QuickConnectText}" ItemsSource="{Binding QuickConnectHistory}"
+                                                 FilterMode="Contains" MinimumPrefixLength="0" KeyDown="OnQuickConnectKeyDown"
+                                                 PlaceholderText="ssh user@host · rdp server · host:3389"
+                                                 ToolTip.Tip="Quick connect: ssh user@host:22 · rdp server · telnet host 23 · host:3389 · name from the list  (Ctrl+L)" />
+                            </DockPanel>
+                            <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,0,6" PlaceholderText="Search …  (Ctrl+F)"
+                                     Text="{Binding SessionTree.FilterText}" KeyDown="OnSearchKeyDown" />
+                            <TextBlock DockPanel.Dock="Bottom" Margin="4,6,0,0" Classes="tertiary">
+                                <Run Text="{Binding SessionTree.VisibleConnectionCount}" /><Run Text=" connections" />
+                            </TextBlock>
+                            <TreeView x:Name="SessionTreeView" ItemsSource="{Binding SessionTree.Items}"
+                                      SelectedItem="{Binding SessionTree.SelectedItem, Mode=TwoWay}"
+                                      DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
+                                <TreeView.ContextMenu>
+                                    <ContextMenu x:Name="TreeMenu" Opening="OnTreeContextMenuOpening">
+                                        <MenuItem x:Name="MenuConnect" Header="Connect" InputGesture="Enter" Click="OnMenuOpen" FontWeight="SemiBold" />
+                                        <MenuItem x:Name="MenuOpenAll" Header="Open all in split view (up to 4)" Click="OnMenuOpenTiled" FontWeight="SemiBold" />
+                                        <Separator x:Name="MenuSepOpen" />
+                                        <MenuItem x:Name="MenuNewConnection" Header="New connection" InputGesture="Ctrl+N" Command="{Binding NewConnectionCommand}" />
+                                        <MenuItem x:Name="MenuNewFolder" Header="New folder" InputGesture="Ctrl+Shift+N" Command="{Binding NewFolderCommand}" />
+                                        <MenuItem x:Name="MenuNewPersonal" Header="New personal folder (top level, only for me)" Command="{Binding NewPersonalFolderCommand}" />
+                                        <Separator x:Name="MenuSepEdit" />
+                                        <MenuItem x:Name="MenuProperties" Header="Properties …" InputGesture="F4" Click="OnMenuEdit" />
+                                        <MenuItem x:Name="MenuRename" Header="Rename" InputGesture="F2" Click="OnMenuRename" />
+                                        <MenuItem x:Name="MenuDuplicate" Header="Duplicate" InputGesture="Ctrl+D" Click="OnMenuDuplicate" />
+                                        <MenuItem x:Name="MenuDelete" Header="Delete" InputGesture="Delete" Click="OnMenuDelete" />
+                                        <MenuItem x:Name="MenuTeamSync" Header="Sync libraries" InputGesture="Ctrl+S" Command="{Binding SyncTeamCommand}" />
+                                        <MenuItem x:Name="MenuTeamDiscard" Header="Discard unsaved changes …" Command="{Binding DiscardTeamChangesCommand}" />
+                                        <MenuItem x:Name="MenuTeamPassword" Header="Set library password …" Command="{Binding SetTeamPasswordCommand}" />
+                                        <MenuItem x:Name="MenuTeamRemovePassword" Header="Remove library password …" Command="{Binding RemoveTeamPasswordCommand}" />
+                                        <MenuItem x:Name="MenuTeamDisconnect" Header="Disconnect library" Command="{Binding DisconnectTeamLibraryCommand}" />
+                                    </ContextMenu>
+                                </TreeView.ContextMenu>
+                                <TreeView.ItemTemplate>
+                                    <TreeDataTemplate DataType="vm:TreeItemViewModel" ItemsSource="{Binding Children}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent">
+                                            <TextBlock Width="22" TextAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock.Text>
+                                                    <MultiBinding Converter="{x:Static l:TreeIconConverter.Instance}">
+                                                        <Binding />
+                                                        <Binding Path="IsExpanded" />
+                                                        <Binding Path="Protocol" />
+                                                    </MultiBinding>
+                                                </TextBlock.Text>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                                       FontWeight="{Binding IsMatch, Converter={x:Static l:BoolToWeight.Instance}}" />
+                                            <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                                     IsVisible="{Binding Reachability, Converter={x:Static l:ReachabilityConverter.IsKnown}}"
+                                                     Fill="{Binding Reachability, Converter={x:Static l:ReachabilityConverter.Brush}}" />
+                                        </StackPanel>
+                                    </TreeDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+                        </DockPanel>
+                    </TabItem>
+
+                    <TabItem Header="SFTP">
+                        <Grid>
+                            <TextBlock Margin="8,24" TextWrapping="Wrap" Classes="secondary"
+                                       Text="Open an SSH session – the file browser then automatically follows the terminal's current directory."
+                                       IsVisible="{Binding ActiveSftp, Converter={x:Static ObjectConverters.IsNull}}" />
+                            <DockPanel DataContext="{Binding ActiveSftp}" x:DataType="vm:SftpBrowserViewModel"
+                                       IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                    <Button DockPanel.Dock="Left" Content="↑" Command="{Binding UpCommand}" ToolTip.Tip="Parent folder" Margin="0,0,2,0" />
+                                    <Button DockPanel.Dock="Right" Content="⟳" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh" Margin="2,0,0,0" />
+                                    <Button DockPanel.Dock="Right" Content="📁＋" Command="{Binding NewFolderCommand}" ToolTip.Tip="New folder" Margin="2,0,0,0" />
+                                    <TextBox x:Name="SftpPath" Text="{Binding Path, Mode=OneWay}" FontFamily="monospace" FontSize="12" KeyDown="OnSftpPathKeyDown"
+                                             ToolTip.Tip="Enter a path and press Enter" />
+                                </DockPanel>
+                                <ToggleSwitch DockPanel.Dock="Top" Margin="4,0,0,4" Content="Follow terminal" IsChecked="{Binding FollowTerminal}" />
+                                <Grid DockPanel.Dock="Top" Margin="0,0,0,6" ColumnDefinitions="*,4,Auto" RowDefinitions="Auto,4,Auto">
+                                    <TextBox Grid.ColumnSpan="3" Text="{Binding NameFilter}" PlaceholderText="Filter name  (e.g. *.log)" FontSize="12" />
+                                    <ComboBox Grid.Row="2" ItemsSource="{Binding DateFilters}" SelectedItem="{Binding DateFilter}" HorizontalAlignment="Stretch" FontSize="12"
+                                              ToolTip.Tip="Show only files modified in this period (folders stay visible)">
+                                        <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:SftpBrowserViewModel+DateFilterOption"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <ComboBox Grid.Row="2" Grid.Column="2" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding Sort}" MinWidth="110" FontSize="12" ToolTip.Tip="Sort" />
+                                </Grid>
+                                <StackPanel DockPanel.Dock="Bottom" Margin="4,6,0,0">
+                                    <ProgressBar Height="3" Value="{Binding TransferPercent}" Margin="0,0,0,4" IsVisible="{Binding IsTransferring}" />
+                                    <TextBlock Text="{Binding Status}" Classes="tertiary" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <ListBox x:Name="SftpList" ItemsSource="{Binding Entries}" SelectionMode="Multiple" DragDrop.AllowDrop="True"
+                                         DoubleTapped="OnSftpDoubleTapped">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="ssh:RemoteEntry">
+                                            <DockPanel Background="Transparent" ToolTip.Tip="{Binding Permissions}">
+                                                <TextBlock DockPanel.Dock="Left" Width="22" Text="{Binding IsDirectory, Converter={x:Static l:BoolToGlyph.FolderOrFile}}" />
+                                                <TextBlock DockPanel.Dock="Right" Classes="tertiary" Margin="8,0,2,0" VerticalAlignment="Center"
+                                                           Text="{Binding LastWriteTime, StringFormat='{}{0:dd.MM.yy HH:mm}'}" />
+                                                <TextBlock DockPanel.Dock="Right" Classes="tertiary" Margin="8,0,2,0" VerticalAlignment="Center" IsVisible="{Binding !IsDirectory}"
+                                                           Text="{Binding Size, Converter={x:Static l:FileSizeConverter.Instance}}" />
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                    <ListBox.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Open / download (Downloads)" Click="OnSftpOpen" FontWeight="SemiBold" />
+                                            <MenuItem Header="Download to …" Click="OnSftpDownload" />
+                                            <MenuItem Header="Rename" Click="OnSftpRename" />
+                                            <MenuItem Header="Delete" Click="OnSftpDelete" />
+                                            <Separator />
+                                            <MenuItem Header="Upload files …" Click="OnSftpUpload" />
+                                            <MenuItem Header="New folder" Command="{Binding NewFolderCommand}" />
+                                        </ContextMenu>
+                                    </ListBox.ContextMenu>
+                                </ListBox>
+                            </DockPanel>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="Snippets">
+                        <DockPanel DataContext="{Binding Snippets}" x:DataType="sn:SnippetsViewModel">
+                            <TextBox DockPanel.Dock="Top" Text="{Binding Filter}" PlaceholderText="Filter snippets …" Margin="0,0,0,6" />
+                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="4" Margin="0,6,0,0">
+                                <Button Content="＋" Click="OnSnippetAdd" ToolTip.Tip="New snippet" />
+                                <Button Content="✎" Click="OnSnippetEdit" ToolTip.Tip="Edit" />
+                                <Button Content="🗑" Click="OnSnippetDelete" ToolTip.Tip="Delete" />
+                                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Classes="tertiary" TextWrapping="Wrap" MaxWidth="170"
+                                           Text="Double-click sends to the active terminal (multi-exec: to all)" />
+                            </StackPanel>
+                            <ListBox x:Name="SnippetList" ItemsSource="{Binding Visible}" SelectedItem="{Binding Selected}"
+                                     DoubleTapped="OnSnippetRun" KeyDown="OnSnippetKeyDown">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="sn:Snippet">
+                                        <StackPanel Margin="0,2" ToolTip.Tip="{Binding Command}">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Category}" FontSize="10" Margin="6,0,0,0" Opacity="0.6" />
+                                                <Border DockPanel.Dock="Right" Margin="6,0,0,0" Padding="5,0" CornerRadius="3" Background="{DynamicResource SystemAccentColor}"
+                                                        IsVisible="{Binding IsTeam}" ToolTip.Tip="Shared with the team (team library)">
+                                                    <TextBlock Text="Team" FontSize="10" Foreground="White" />
+                                                </Border>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding Command}" FontFamily="monospace" FontSize="11" TextTrimming="CharacterEllipsis" Opacity="0.7" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </TabItem>
+                </TabControl>
+            </Border>
+
+            <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Width="6" Background="Transparent" ResizeDirection="Columns" />
+
+            <v:SplitWorkspace x:Name="WorkspaceView" Grid.Column="2" />
+        </Grid>
+
+        <!-- ===== Statusleiste ===== -->
+        <DockPanel Grid.Row="2" Margin="12,4,12,6">
+            <Button DockPanel.Dock="Right" Background="Transparent" BorderThickness="0" Padding="6,0" Margin="8,0,0,0"
+                    Command="{Binding CheckForUpdatesCommand}" ToolTip.Tip="HostDeck version – click to check for updates">
+                <TextBlock Classes="tertiary" Text="{Binding AppVersion, StringFormat='v{0}'}" />
+            </Button>
+            <TextBlock DockPanel.Dock="Right" Classes="secondary" VerticalAlignment="Center">
+                <Run Text="{Binding Workspace.TabCount}" /><Run Text=" session(s)" />
+            </TextBlock>
+            <ProgressBar DockPanel.Dock="Right" IsIndeterminate="True" Width="40" Margin="0,0,12,0" IsVisible="{Binding IsImporting}" ToolTip.Tip="Import running …" />
+            <Button DockPanel.Dock="Right" Margin="0,0,12,0" Padding="10,2" FontSize="12"
+                    Command="{Binding Workspace.ActiveTab.CancelConnectCommand, FallbackValue={x:Null}}"
+                    IsVisible="{Binding Workspace.ActiveTab.IsConnecting, FallbackValue=False}"
+                    ToolTip.Tip="Cancel connecting the active tab (in the terminal: Esc)" Content="Connecting … Cancel" />
+            <Border DockPanel.Dock="Right" Margin="0,0,12,0" Padding="8,0" CornerRadius="4" Background="{DynamicResource SystemAccentColor}"
+                    IsVisible="{Binding IsMultiExecutionEnabled}">
+                <TextBlock Text="MULTI-EXEC ON" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+            </Border>
+            <TextBlock DockPanel.Dock="Right" Margin="0,0,12,0" Text="{Binding TeamStatus}" VerticalAlignment="Center" Classes="secondary" />
+            <TextBlock Text="{Binding StatusText}" Classes="secondary" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        </DockPanel>
+    </Grid>
+</Window>

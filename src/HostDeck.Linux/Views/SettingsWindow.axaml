@@ -1,0 +1,187 @@
+<v:ModalWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:v="using:HostDeck.Linux.Views"
+               xmlns:l="using:HostDeck.Linux"
+               xmlns:vm="using:HostDeck.Presentation.ViewModels"
+               xmlns:svc="using:HostDeck.Presentation.Services"
+               x:Class="HostDeck.Linux.Views.SettingsWindow"
+               x:DataType="vm:SettingsViewModel"
+               Title="Settings" Width="880" Height="640" MinWidth="620" MinHeight="400">
+    <v:ModalWindow.Styles>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Opacity" Value="0.6" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,4,0,6" />
+        </Style>
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style Selector="CheckBox">
+            <Setter Property="Margin" Value="0,2,0,0" />
+        </Style>
+    </v:ModalWindow.Styles>
+    <DockPanel Margin="0,0,0,16">
+        <DockPanel DockPanel.Dock="Bottom" Margin="24,12,24,0">
+            <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="11" Opacity="0.6" Text="{Binding AppVersion, StringFormat='HostDeck {0}'}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Content="Cancel" IsCancel="True" MinWidth="96" Click="OnCancel" />
+                <Button Content="Save" Classes="accent" IsDefault="True" MinWidth="96" Click="OnOk" />
+            </StackPanel>
+        </DockPanel>
+        <TabControl x:Name="Sections" TabStripPlacement="Left" Margin="8,8,8,0">
+            <TabItem Header="Appearance">
+                <ScrollViewer><StackPanel Margin="24,4,24,0" Spacing="4">
+                    <TextBlock Classes="section" Text="Appearance" />
+                    <Grid ColumnDefinitions="220,*">
+                        <TextBlock Text="Theme" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" HorizontalAlignment="Stretch" />
+                    </Grid>
+                    <Grid ColumnDefinitions="220,*">
+                        <TextBlock Text="Terminal font size" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding FontSizes}" SelectedItem="{Binding FontSize}" HorizontalAlignment="Stretch" />
+                    </Grid>
+                    <CheckBox Content="Syntax highlighting in the terminal (errors, warnings, IPs)" IsChecked="{Binding Highlighting}" />
+                    <CheckBox Content="Online status in the tree (TCP check of visible connections)" IsChecked="{Binding ShowReachability}" />
+                </StackPanel></ScrollViewer>
+            </TabItem>
+            <TabItem Header="Behavior">
+                <ScrollViewer><StackPanel Margin="24,4,24,0" Spacing="4">
+                    <TextBlock Classes="section" Text="Behavior" />
+                    <Grid ColumnDefinitions="220,*">
+                        <TextBlock Text="Lock automatically" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AutoLockOptions}" SelectedItem="{Binding AutoLock}" HorizontalAlignment="Stretch"
+                                  ToolTip.Tip="Hide all HostDeck windows after this time without keyboard/mouse input; unlock with the master password. Sessions keep running.">
+                            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:SettingsViewModel+LockOption"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                    <CheckBox Content="Lock when the desktop session is locked" IsChecked="{Binding LockWithWindows}" />
+                    <Grid ColumnDefinitions="220,*" Margin="0,8,0,0">
+                        <TextBlock Text="Quick connect default protocol" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Protocols}" SelectedItem="{Binding DefaultProtocol}" HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={x:Static l:EnumDisplayConverter.Instance}}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                    <CheckBox Content="Restore open sessions on startup" IsChecked="{Binding RestoreWorkspace}" />
+                    <CheckBox Content="SFTP browser follows the terminal directory" IsChecked="{Binding SftpFollows}" />
+                    <CheckBox Content="Close the tab when the session ends (exit, logout, RDP sign-out)" IsChecked="{Binding CloseTabOnSessionEnd}"
+                              ToolTip.Tip="Like PuTTY “close window on clean exit”. Lost connections and errors keep the tab open so you can reconnect." />
+                    <CheckBox Content="Ask before pasting several lines into the terminal" IsChecked="{Binding ConfirmMultiLinePaste}"
+                              ToolTip.Tip="Each line is executed immediately – protects against accidental pastes. With multi-exec or hidden control characters HostDeck always asks." />
+                    <CheckBox Content="Ctrl+V pastes in the terminal" IsChecked="{Binding CtrlVPaste}"
+                              ToolTip.Tip="Off: Ctrl+V goes to the server like in Linux terminals (bash: insert next key literally, nano: page down, vim: block selection). Ctrl+Shift+V and Shift+Insert always paste." />
+                    <CheckBox Content="Right-click in the terminal opens a menu (otherwise it pastes directly)" IsChecked="{Binding RightClickMenu}" />
+                    <Grid ColumnDefinitions="220,*" Margin="0,8,0,0">
+                        <TextBlock Text="mRemoteNG import: credentials" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding ExtractionModes}" SelectedItem="{Binding CredentialExtraction}" HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={x:Static l:EnumDisplayConverter.Instance}}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </Grid>
+                </StackPanel></ScrollViewer>
+            </TabItem>
+            <TabItem Header="Libraries">
+                <ScrollViewer><StackPanel Margin="24,4,24,0" Spacing="4">
+                    <TextBlock Classes="section" Text="Libraries" />
+                    <TextBlock Classes="hint" Text="Each library is an mRemoteNG connection file (.xml, any name – stays compatible with mRemoteNG) and appears as its own folder in the tree – e.g. one per team, or your own file in a synced folder. Changes by others appear automatically, save your own with Ctrl+S. Folder instead of file: the newest .xml in it is used. A file that does not exist yet is created when you click Save." />
+                    <ItemsControl ItemsSource="{Binding Libraries}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SettingsViewModel+LibraryRow">
+                                <Grid Margin="0,0,0,8" ColumnDefinitions="130,8,*,Auto,Auto" RowDefinitions="Auto,Auto">
+                                    <TextBox Text="{Binding Name}" PlaceholderText="Folder name" ToolTip.Tip="Name of the folder in your tree" />
+                                    <TextBox Grid.Column="2" Text="{Binding Path}" PlaceholderText="/mnt/team/Connections.xml" />
+                                    <Button Grid.Column="3" Content="Browse …" Margin="8,0,0,0" CommandParameter="{Binding}"
+                                            Command="{Binding $parent[v:SettingsWindow].((vm:SettingsViewModel)DataContext).BrowseLibraryCommand}" />
+                                    <Button Grid.Column="4" Content="✕" Margin="6,0,0,0" ToolTip.Tip="Disconnect this library (the file itself is not changed)" CommandParameter="{Binding}"
+                                            Command="{Binding $parent[v:SettingsWindow].((vm:SettingsViewModel)DataContext).RemoveLibraryCommand}" />
+                                    <CheckBox Grid.Row="1" Grid.Column="2" Content="Read-only (e.g. jump host with a local copy)" IsChecked="{Binding ReadOnly}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Add library …" Command="{Binding AddLibraryCommand}" HorizontalAlignment="Left" />
+
+                    <TextBlock Text="Library backups" FontWeight="SemiBold" Margin="0,20,0,0" />
+                    <TextBlock Classes="hint" Text="Every save (Ctrl+S) is kept as a version in “versions” (with time and user), plus daily copies of the library file (and its snippets) in the folder “HostDeck-Backups” next to it, with subfolders daily / weekly / monthly. The rule applies to everyone using that file and is stored in that folder." />
+                    <StackPanel IsEnabled="{Binding TeamBackupAvailable}" Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasSeveralTeamFiles}">
+                            <TextBlock Text="Library" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding TeamFiles}" SelectedItem="{Binding SelectedTeamFile}" HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:SettingsViewModel+TeamFileOption"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Button Content="Open folder" Click="OnOpenTeamBackupFolder" />
+                                <Button Content="Back up now" Click="OnTeamBackupNow" />
+                            </StackPanel>
+                            <ToggleSwitch Content="Back up this library automatically (daily)" IsChecked="{Binding TeamBackupEnabled}" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="Keep daily" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding DailyOptions}" SelectedItem="{Binding TeamKeepDaily}" Width="80" />
+                            <TextBlock Text="weekly" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding WeeklyOptions}" SelectedItem="{Binding TeamKeepWeekly}" Width="80" />
+                            <TextBlock Text="monthly" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding MonthlyOptions}" SelectedItem="{Binding TeamKeepMonthly}" Width="80" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="Keep every saved version for" VerticalAlignment="Center" />
+                            <ComboBox ItemsSource="{Binding VersionDayOptions}" SelectedItem="{Binding TeamKeepVersionsDays}" Width="80"
+                                      ToolTip.Tip="0 = off. Every Ctrl+S saves a version (folder “versions”, with time and user) – at least the last 20 are always kept." />
+                            <TextBlock Text="days" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock Classes="hint" Text="{Binding TeamBackupSummary}" />
+                </StackPanel></ScrollViewer>
+            </TabItem>
+            <TabItem Header="Personal backups">
+                <ScrollViewer><StackPanel Margin="24,4,24,0" Spacing="6">
+                    <TextBlock Classes="section" Text="Personal backups" />
+                    <TextBlock Classes="hint" Text="Your own HostDeck database: personal folders and connections, vault, personal snippets and settings for team entries. Backups are interchangeable with HostDeck on Windows." />
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button Content="Restore …" Click="OnRestoreBackup" />
+                            <Button Content="Open folder" Click="OnOpenBackupFolder" />
+                            <Button Content="Back up now" Click="OnBackupNow" />
+                        </StackPanel>
+                        <ToggleSwitch Content="Create personal backups automatically (daily)" IsChecked="{Binding AutoBackup}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Browse …" Margin="8,0,0,0" Click="OnBrowseBackupFolder" />
+                        <TextBox Text="{Binding BackupFolder}" PlaceholderText="{Binding BackupFolderHint}" />
+                    </DockPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="Keep daily" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding DailyOptions}" SelectedItem="{Binding KeepDaily}" Width="80" />
+                        <TextBlock Text="weekly" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding WeeklyOptions}" SelectedItem="{Binding KeepWeekly}" Width="80" />
+                        <TextBlock Text="monthly" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding MonthlyOptions}" SelectedItem="{Binding KeepMonthly}" Width="80" />
+                    </StackPanel>
+                    <TextBlock Classes="hint" Text="Grandfather-father-son retention: HostDeck keeps the newest backup of each of the last days, weeks and months shown above and deletes older automatic backups. The newest backup is always kept. Backups are encrypted copies (database + key file) and open with the master password valid at backup time." />
+                    <TextBlock Classes="hint" Text="{Binding BackupSummary}" />
+                </StackPanel></ScrollViewer>
+            </TabItem>
+            <TabItem Header="Updates">
+                <ScrollViewer><StackPanel Margin="24,4,24,0" Spacing="6">
+                    <TextBlock Classes="section" Text="Updates" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Check for updates now" Click="OnCheckForUpdates" VerticalAlignment="Center" />
+                        <ToggleSwitch Content="Install updates automatically" IsChecked="{Binding AutoUpdate}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock Classes="hint" Text="AppImage: HostDeck checks once a day, downloads new versions in the background and installs them when you close the app. Installed from the .deb package: updates come with the package (apt)." />
+                    <TextBlock Classes="hint" Text="{Binding LastUpdateCheckText}" />
+                    <Expander Header="Advanced: update source and access token" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="6">
+                            <TextBox Text="{Binding UpdateSource}" PlaceholderText="https://github.com/…  ·  /mnt/software/HostDeck  ·  https://…" />
+                            <TextBox x:Name="TokenBox" PasswordChar="•" PlaceholderText="{Binding UpdateTokenHint}" />
+                            <TextBlock Classes="hint" Text="Only for a private GitHub repository: fine-grained token, only this repository, permission “Contents: Read-only”. Stored encrypted in the HostDeck database." />
+                        </StackPanel>
+                    </Expander>
+                </StackPanel></ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</v:ModalWindow>

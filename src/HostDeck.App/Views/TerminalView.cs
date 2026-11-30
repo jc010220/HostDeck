@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using HostDeck.Presentation.Terminal;
 using HostDeck.Presentation.ViewModels;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -63,28 +64,12 @@ public sealed class TerminalView : Border
     private void Paste(bool fromMenu = false)
     {
         if (!Clipboard.ContainsText()) return;
-        var raw = CleanPaste(Clipboard.GetText());
-        var mustAsk = HasHiddenControlCharacters(raw) || MultiExecActive() && LineCount(raw) > 1;
-        // Einstellung „Vor dem Einfügen mehrerer Zeilen fragen“ gilt für jeden Weg (Tastatur, Menü, Rechtsklick)
-        var text = mustAsk || ConfirmMultiLinePaste() ? ConfirmPaste(raw, force: mustAsk) : raw;
+        // Regeln gemeinsam mit der Linux-App (HostDeck.Presentation.Terminal.PastePolicy)
+        var multiExec = MultiExecActive();
+        var decision = PastePolicy.Prepare(Clipboard.GetText(), multiExec, ConfirmMultiLinePaste());
+        var text = decision.NeedsConfirmation ? ConfirmPaste(decision, multiExec) : decision.Text;
         if (text is not null) Post(new { t = "paste", d = text.Replace("\r\n", "\r") });
     }
-
-    /// <summary>Steuerzeichen außer Tab/Zeilenumbruch (C0, DEL, C1) – wirken im Terminal wie Tastendrücke.</summary>
-    internal static bool HasHiddenControlCharacters(string text) =>
-        text.Any(c => (c < 0x20 && c is not '\t' and not '\r' and not '\n') || c == 0x7F || c is >= '\u0080' and <= '\u009F');
-
-    private static string Normalize(string text) =>
-        text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n').Replace('\u0085', '\n');
-
-    private static int LineCount(string text) => Normalize(text).TrimEnd('\n').Split('\n').Length;
-
-    /// <summary>Steuerzeichen in der Vorschau sichtbar machen (^O, ␛ …).</summary>
-    private static string Visible(string line) => new(line.SelectMany(c =>
-        c == 0x1B ? "␛" : c < 0x20 && c != '\t' ? "^" + (char)(c + 64) : c == 0x7F ? "^?" : c is >= '\u0080' and <= '\u009F' ? $"<{(int)c:X2}>" : c.ToString()).ToArray());
-
-    /// <summary>Bracketed-Paste-Markierungen entfernen (würden den Schutz der Shell aushebeln) – auch ohne Rückfrage.</summary>
-    private static string CleanPaste(string text) => text.Replace("\u001b[201~", "").Replace("\u001b[200~", "");
 
     /// <summary>Menü wie bei PuTTY/mRemoteNG – nur die nützlichen Einträge.</summary>
     private void ShowContextMenu(string selection)
@@ -269,28 +254,15 @@ public sealed class TerminalView : Border
     /// Mehrzeiliges Einfügen führt jede Zeile sofort aus (auch versteckte Befehle aus kopierten Webseiten).
     /// Daher wie Windows Terminal nachfragen – bei Multi-Exec sogar für alle Server gleichzeitig.
     /// </summary>
-    private string? ConfirmPaste(string text, bool force = false)
+    private string? ConfirmPaste(PasteDecision decision, bool multiExec)
     {
-        // Bracketed-Paste-Ende im Text würde den Schutz der Shell aushebeln ⇒ entfernen
-        text = text.Replace("\u001b[201~", "").Replace("\u001b[200~", "");
-        // Jede Art Zeilenumbruch zählt (auch einzelnes CR, U+2028/2029, U+0085) – sonst „ok\rrm -rf …“ als eine Zeile
-        var lines = Normalize(text).TrimEnd('\n').Split('\n');
-        if (lines.Length < 2 && !force) return text;
-        // Ganzer Text zum Prüfen und Bearbeiten; versteckte Steuerzeichen werden entfernt (und benannt)
-        var normalized = Normalize(text);
-        string? removed = null;
-        if (HasHiddenControlCharacters(normalized))
-        {
-            removed = string.Join(" ", normalized.Where(c => (c < 0x20 && c is not '\t' and not '\n') || c == 0x7F || c is >= '\u0080' and <= '\u009F')
-                .Distinct().Take(8).Select(c => Visible(c.ToString())));
-            normalized = new string(normalized.Where(c => !((c < 0x20 && c is not '\t' and not '\n') || c == 0x7F || c is >= '\u0080' and <= '\u009F')).ToArray());
-        }
-        var dialog = new PasteConfirmDialog(lines.Length, normalized.Replace("\n", System.Environment.NewLine), removed, MultiExecActive(), canSkip: !force)
+        var dialog = new PasteConfirmDialog(decision.LineCount, decision.DialogText.Replace("\n", System.Environment.NewLine),
+            decision.RemovedControlCharacters, multiExec, canSkip: !decision.Forced)
         {
             Owner = Window.GetWindow(this),
         };
         var ok = dialog.ShowDialog() == true;
-        if (ok && dialog.DontAskAgain && !force) MultiLinePasteConfirmationTurnedOff?.Invoke();
+        if (ok && dialog.DontAskAgain && !decision.Forced) MultiLinePasteConfirmationTurnedOff?.Invoke();
         return ok ? dialog.EditedText : null;
     }
 

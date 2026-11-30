@@ -482,7 +482,7 @@ public sealed partial class SftpBrowserViewModel : ObservableObject, IAsyncDispo
     [RelayCommand]
     private Task Open(RemoteEntry? entry) => entry is { IsDirectory: true } ? NavigateAsync(entry.FullPath) : DownloadToAsync([entry!], DownloadsFolder);
 
-    private static string DownloadsFolder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    private static string DownloadsFolder => HostDeck.Core.Platform.AppPaths.DownloadsDirectory;
 
     [RelayCommand]
     private Task Download(IList<object>? selection)

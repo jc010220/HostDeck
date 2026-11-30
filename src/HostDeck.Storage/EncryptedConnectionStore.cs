@@ -45,8 +45,8 @@ public sealed class EncryptedConnectionStore : IDisposable
     public string KeyFilePath => _path + KeyFileSuffix;
     public bool HasDeviceUnlock => _keyFile.Device is not null;
 
-    public static string DefaultPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HostDeck", "connections.hdk");
+    /// <summary>Windows: %APPDATA%\HostDeck\connections.hdk, Linux: ~/.local/share/HostDeck/connections.hdk.</summary>
+    public static string DefaultPath => Path.Combine(HostDeck.Core.Platform.AppPaths.DataDirectory, "connections.hdk");
 
     public static bool Exists(string path) => File.Exists(path) && File.Exists(path + KeyFileSuffix);
 
@@ -56,7 +56,7 @@ public sealed class EncryptedConnectionStore : IDisposable
     {
         if (File.Exists(path) || File.Exists(path + KeyFileSuffix))
             throw new IOException($"A database already exists at {path}.");
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        HostDeck.Core.Platform.AppPaths.EnsurePrivateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
 
         var (keyFile, dek) = KeyFile.Create(masterPassword, kdf ?? KdfParameters.Default);
         var store = new EncryptedConnectionStore(path, keyFile, dek);

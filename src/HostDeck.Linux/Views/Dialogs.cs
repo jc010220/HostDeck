@@ -364,3 +364,29 @@ public sealed class SnippetDialog : DialogWindow
         Close(true);
     }
 }
+
+/// <summary>Zertifikat eines RDP-Servers bestätigen (Antwort für FreeRDP: Y dauerhaft, T einmalig, N ablehnen).</summary>
+public sealed class RdpCertificateDialog : DialogWindow
+{
+    public char Answer { get; private set; } = 'N';
+
+    public RdpCertificateDialog(string host, HostDeck.Protocols.Rdp.FreeRdpCertificatePrompt prompt) : base("RDP server certificate", 620)
+    {
+        if (prompt.Changed)
+            Body.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(0x40, 0xE8, 0x11, 0x23)), CornerRadius = new CornerRadius(4), Padding = new Thickness(10),
+                Child = Text("WARNING: The certificate of this server has changed or does not match its name. This can mean the server was reinstalled – or a man-in-the-middle attack. Only continue if you know about the change."),
+            });
+        Body.Children.Add(Text($"The certificate of {host} could not be verified. Compare the fingerprint with the one shown on the server before trusting it."));
+        Body.Children.Add(new ScrollViewer
+        {
+            MaxHeight = 260,
+            Content = new SelectableTextBlock { Text = prompt.Details, FontFamily = new FontFamily("monospace"), FontSize = 12, TextWrapping = TextWrapping.Wrap },
+        });
+        AddButton("Cancel", () => { Answer = 'N'; Close(false); }, isCancel: true);
+        AddButton("Only this time", () => { Answer = 'T'; Close(true); });
+        var trust = AddButton("Trust and remember", () => { Answer = 'Y'; Close(true); }, isDefault: !prompt.Changed, accent: !prompt.Changed);
+        if (prompt.Changed) trust.Classes.Add("danger");
+    }
+}

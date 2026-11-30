@@ -26,6 +26,11 @@ public partial class MainWindow : Window
         WorkspaceView.Attach(viewModel, viewModel.Workspace);
         SetSidebarVisible(!viewModel.Settings.SidebarCollapsed, save: false);
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, (_, _) =>
+        {
+            if (Controls.RdpView.ReleaseKeyboard(this))
+                _vm.StatusText = "Keyboard released from the remote session – HostDeck shortcuts work now. Click into the session to continue there.";
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         SidebarSplitter.DragCompleted += (_, _) =>
         {
             _vm.Settings.SidebarWidth = MainArea.ColumnDefinitions[0].ActualWidth;

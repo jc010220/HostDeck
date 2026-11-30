@@ -5,6 +5,7 @@
     <AssemblyName>hostdeck</AssemblyName>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationIcon />
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\HostDeck.Presentation\HostDeck.Presentation.csproj" />

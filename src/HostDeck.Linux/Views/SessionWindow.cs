@@ -48,6 +48,7 @@ public sealed class SessionWindow : Window
             OpenWindows.Remove(this);
             main.CloseDetachedWorkspace(workspace);
         };
+        AddHandler(PointerPressedEvent, (_, _) => Controls.RdpView.ReleaseKeyboard(this), RoutingStrategies.Tunnel, handledEventsToo: true);
         // Dieselben App-Kürzel wie im Hauptfenster
         AddHandler(KeyDownEvent, (s, e) => (App.MainWindowInstance)?.OnPreviewKeyDown(s, e), RoutingStrategies.Tunnel);
         UpdateTitle();

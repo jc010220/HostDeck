@@ -21,6 +21,7 @@ public partial class SessionWindow : FluentWindow
         Workspace.OpenInPane = main.OpenInPane;
 
         Activated += (_, _) => main.FocusedWorkspace = workspace;
+        Behaviors.PaneFocusMemory.Attach(this, () => workspace);
         workspace.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(WorkspaceViewModel.ActiveTab) or nameof(WorkspaceViewModel.TabCount)) UpdateTitle();

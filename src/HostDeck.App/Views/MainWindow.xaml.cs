@@ -70,6 +70,7 @@ public partial class MainWindow : FluentWindow
             window.Show();
         };
         Activated += (_, _) => viewModel.FocusedWorkspace = viewModel.Workspace;
+        Behaviors.PaneFocusMemory.Attach(this, () => viewModel.Workspace);
         RestorePlacement(viewModel.Settings.MainWindow);
         Closing += (_, _) =>
         {

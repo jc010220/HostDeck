@@ -129,7 +129,8 @@ public partial class MainWindow : FluentWindow
     internal static bool IsInsideTerminal(DependencyObject? d)
     {
         for (; d is not null; d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-            if (d is TerminalView) return true;
+            // Terminal und die eingebettete RDP-Sitzung: deren Tasten (Strg+Z, Strg+N, Strg+S …) gehören dem Remote-Host
+            if (d is TerminalView or System.Windows.Forms.Integration.WindowsFormsHost { Parent: Rdp.RdpView }) return true;
         return false;
     }
 

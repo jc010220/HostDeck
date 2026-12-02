@@ -877,7 +877,50 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Eigenschaften bearbeiten (F4 / Doppelklick mit Alt / Kontextmenü).</summary>
     [RelayCommand]
-    private void EditItem(TreeItemViewModel? item) => Edit(item);
+    private void EditItem(TreeItemViewModel? item)
+    {
+        // Mehrfachauswahl (Strg/Umschalt+Klick) ⇒ alle markierten Verbindungen gleichzeitig bearbeiten
+        if (SessionTree.MultiSelection is { Count: > 1 } selection && (item is null || selection.Contains(item)))
+        {
+            EditMany(selection);
+            return;
+        }
+        Edit(item);
+    }
+
+    /// <summary>
+    /// Eigenschaften mehrerer Verbindungen auf einmal: Der Dialog zeigt die Werte der ersten, übernommen werden nur die
+    /// geänderten Felder – z. B. „Protokoll/Port“, „alle auf geerbt“, Login, RDP-Optionen. Name und Adresse bleiben je Eintrag.
+    /// </summary>
+    private void EditMany(IReadOnlyList<TreeItemViewModel> selection)
+    {
+        var items = selection.Where(i => i.Node is ConnectionNode && !IsReadOnlyTeamNode(i.Node)).ToList();
+        var skipped = selection.Count - items.Count;
+        if (items.Count == 0)
+        {
+            BlockReadOnlyTeam(selection.Any(i => IsReadOnlyTeamNode(i.Node)));
+            return;
+        }
+        var targetsBefore = items.ToDictionary(i => i, i => TeamTargetsOf(i.Node));
+        var first = items[0];
+        var editor = new ConnectionEditorViewModel(first.Node, SessionTree.Tree.Vault) { BulkCount = items.Count };
+        if (!_dialogs.EditConnection(editor)) return; // übernimmt die Änderungen bereits beim ersten Eintrag
+        foreach (var item in items.Skip(1))
+        {
+            var target = new ConnectionEditorViewModel(item.Node, SessionTree.Tree.Vault);
+            editor.CopyChangesTo(target);
+            if (target.Apply() is { } error) { StatusText = $"{item.Name}: {error}"; continue; }
+        }
+        foreach (var item in items)
+        {
+            item.RefreshDisplay();
+            TrustEditedTeamTargets(item.Node, targetsBefore[item]);
+        }
+        SessionTree.ApplyFilter();
+        Persist();
+        Reachability?.Invalidate();
+        StatusText = $"{items.Count} connections changed" + (skipped > 0 ? $" ({skipped} folder(s)/read-only entries skipped)" : "");
+    }
 
     private bool Edit(TreeItemViewModel? item)
     {

@@ -71,13 +71,69 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         _redirectKeys = r.RedirectKeys;
         _consoleSession = r.UseConsoleSession;
         _restrictedAdmin = r.UseRestrictedAdmin;
+
+        // Ab hier: Änderungen des Benutzers merken (für das gleichzeitige Bearbeiten mehrerer Einträge)
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is { } name && !_touched.Contains(name)) _touched.Add(name);
+        };
+    }
+
+    // ---- Mehrere Einträge gleichzeitig ----------------------------------------------------------------
+    private readonly List<string> _touched = [];
+
+    /// <summary>Bearbeitet mehrere markierte Einträge: Name und Adresse sind ausgeblendet, nur Geändertes wird übernommen.</summary>
+    public int BulkCount { get; init; } = 1;
+    public bool IsBulk => BulkCount > 1;
+    public bool ShowNameAndHost => !IsBulk;
+    public bool ShowHost => IsConnection && !IsBulk;
+
+    /// <summary>Werte, die vererbt bzw. per Auswahl gewählt werden (Option-Listen gehören je Eintrag zum eigenen Editor).</summary>
+    private static readonly Dictionary<string, string> OptionLists = new()
+    {
+        [nameof(Protocol)] = nameof(ProtocolOptions), [nameof(Resolution)] = nameof(ResolutionOptions),
+        [nameof(ColorDepth)] = nameof(ColorOptions), [nameof(AuthLevel)] = nameof(AuthLevelOptions),
+        [nameof(Sound)] = nameof(SoundOptions), [nameof(Drives)] = nameof(DriveOptions),
+        [nameof(GatewayUsage)] = nameof(GatewayUsageOptions), [nameof(Credential)] = nameof(CredentialOptions),
+    };
+
+    private static readonly string[] CopyOrder =
+    [
+        nameof(Protocol), nameof(Port), nameof(Description), nameof(Tags), nameof(Favorite),
+        nameof(Credential), nameof(Username), nameof(Domain), nameof(InheritPassword), nameof(ClearPassword),
+        nameof(Resolution), nameof(ColorDepth), nameof(AuthLevel), nameof(Sound), nameof(Drives), nameof(GatewayUsage), nameof(GatewayHost),
+        nameof(UseCredSsp), nameof(RedirectClipboard), nameof(RedirectPrinters), nameof(RedirectKeys), nameof(ConsoleSession), nameof(RestrictedAdmin),
+    ];
+
+    /// <summary>
+    /// Nur die hier vom Benutzer geänderten Felder in den Editor eines anderen Eintrags übernehmen (dessen übrige Werte
+    /// bleiben). Danach <see cref="Apply"/> am Ziel aufrufen.
+    /// </summary>
+    public void CopyChangesTo(ConnectionEditorViewModel target)
+    {
+        foreach (var name in CopyOrder.Where(_touched.Contains))
+        {
+            var property = typeof(ConnectionEditorViewModel).GetProperty(name)!;
+            var value = property.GetValue(this);
+            if (OptionLists.TryGetValue(name, out var listName))
+            {
+                // Option des Ziels mit gleichem Wert (Beschriftung „geerbt: …“ unterscheidet sich je Eintrag)
+                var key = value?.GetType().GetProperty("Value")?.GetValue(value) ?? value?.GetType().GetProperty("Id")?.GetValue(value);
+                var list = (System.Collections.IEnumerable)typeof(ConnectionEditorViewModel).GetProperty(listName)!.GetValue(target)!;
+                value = list.Cast<object>().FirstOrDefault(o => Equals(o.GetType().GetProperty("Value")?.GetValue(o) ?? o.GetType().GetProperty("Id")?.GetValue(o), key));
+                if (value is null) continue; // z. B. Protokoll steht beim Ziel nicht zur Wahl
+            }
+            property.SetValue(target, value);
+        }
+        if (!string.IsNullOrEmpty(NewPassword)) target.NewPassword = NewPassword;
     }
 
     public CredentialVault Vault { get; }
     public bool IsConnection => _node is ConnectionNode;
     public bool IsFolder => _node is FolderNode;
     public string InheritedFrom { get; }
-    public string Title => IsFolder ? $"Folder “{_node.Name}” – defaults for all entries inside" : $"Connection “{_node.Name}”";
+    public string Title => IsBulk ? $"{BulkCount} connections selected – only changed fields are applied to all"
+        : IsFolder ? $"Folder “{_node.Name}” – defaults for all entries inside" : $"Connection “{_node.Name}”";
 
     // ---- Allgemein --------------------------------------------------------------------------------
     [ObservableProperty] private string _name;

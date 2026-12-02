@@ -384,6 +384,7 @@ public partial class MainWindow : FluentWindow
         var multi = _vm.SessionTree.MultiSelection.Count;
         MenuAssignLogin.Header = multi > 1 ? $"Assign login to {multi} selected …" : "Assign login …";
         MenuAssignLogin.Visibility = multi > 1 ? Visibility.Visible : Visibility.Collapsed;
+        MenuProperties.Header = multi > 1 ? $"Properties of {multi} selected …" : "Properties …";
         MenuSepMulti.Visibility = MenuAssignLogin.Visibility;
         var isConnection = item is { IsFolder: false };
         var isTeamRoot = item is { IsTeam: true };

@@ -34,9 +34,11 @@
             <TabItem Header="General">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="8,4,8,8">
+                        <StackPanel Visibility="{Binding ShowNameAndHost, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Style="{StaticResource Label}" Text="Name" />
                         <TextBox x:Name="NameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
-                        <StackPanel Visibility="{Binding IsConnection, Converter={StaticResource BoolToVisibility}}">
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowHost, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Style="{StaticResource Label}" Text="Hostname / IP address" />
                             <TextBox Text="{Binding Hostname, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource MonoFont}" />
                         </StackPanel>

@@ -165,3 +165,37 @@ public sealed class SshPasswordPromptTests
         Assert.Equal("pw", vm.Workspace.ActiveTab.Credentials.Password);
     }
 }
+
+public sealed class BulkEditTests
+{
+    [Fact]
+    public void Properties_of_several_selected_connections_change_together_but_only_touched_fields()
+    {
+        var (vm, dialogs, _, _) = MainViewModelTests.Create();
+        var a = new ConnectionNode("a") { Hostname = "10.0.0.1", Settings = { Protocol = ProtocolKind.Rdp, Description = "A", Rdp = { ResolutionMode = RdpResolutionMode.Fixed } } };
+        var b = new ConnectionNode("b") { Hostname = "10.0.0.2", Settings = { Protocol = ProtocolKind.Rdp, Description = "B", Rdp = { ResolutionMode = RdpResolutionMode.FitToWindow } } };
+        var c = new ConnectionNode("c") { Hostname = "10.0.0.3", Settings = { Protocol = ProtocolKind.Rdp, Description = "C", Rdp = { RedirectClipboard = false } } };
+        vm.SessionTree.Add(a); vm.SessionTree.Add(b); vm.SessionTree.Add(c);
+
+        vm.SessionTree.SelectedItem = vm.SessionTree.FindByNode(a);
+        vm.SessionTree.SelectRange(vm.SessionTree.FindByNode(c)!);
+        Assert.Equal(3, vm.SessionTree.MultiSelection.Count);
+
+        var calls = 0;
+        dialogs.EditAnswer = e =>
+        {
+            calls++;
+            Assert.True(e.IsBulk);
+            e.Resolution = e.ResolutionOptions[0];            // „(inherited …)“
+            return e.Apply() is null;
+        };
+        vm.EditItemCommand.Execute(vm.SessionTree.FindByNode(b));
+        Assert.Equal(1, calls);
+
+        foreach (var n in new[] { a, b, c }) Assert.Null(n.Settings.Rdp.ResolutionMode);
+        Assert.Equal(["A", "B", "C"], new[] { a, b, c }.Select(n => n.Settings.Description));   // nicht angefasst ⇒ bleibt
+        Assert.Equal(["a", "b", "c"], new[] { a, b, c }.Select(n => n.Name));
+        Assert.Equal("10.0.0.2", b.Hostname);
+        Assert.False(c.Settings.Rdp.RedirectClipboard);
+    }
+}

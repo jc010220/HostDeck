@@ -47,6 +47,8 @@ public sealed class TerminalView : Border
 
     /// <summary>In eine eingebettete Sitzung geklickt (Terminal, RDP) ⇒ deren Bereich aktivieren (von der App gesetzt).</summary>
     public static Action<SessionTabViewModel>? TabActivated { get; set; }
+    /// <summary>Letzter Mausklick in irgendein Terminal (das WebView2 meldet ihn selbst, WPF sieht ihn nicht).</summary>
+    internal static DateTime LastClickUtc { get; private set; }
 
     /// <summary>Mehrzeiliges Einfügen per Tastatur bestätigen (Einstellung, Standard: an).</summary>
     public static Func<bool> ConfirmMultiLinePaste { get; set; } = () => true;
@@ -244,7 +246,11 @@ public sealed class TerminalView : Border
                 Paste();
                 break;
             case "activate":
+                LastClickUtc = DateTime.UtcNow;
                 if (_tab is not null) TabActivated?.Invoke(_tab);
+                // Klick ins Terminal: WPF bekommt das nicht mit und hielte sonst ein anderes Terminal für fokussiert –
+                // nach Alt+Tab zurück stellte WPF dann die Tastatur dorthin (z. B. ins linke statt ins angeklickte rechte).
+                if (_webView is not null && !_webView.IsKeyboardFocusWithin) _webView.Focus();
                 break;
             case "menu":
                 if (RightClickMenu()) ShowContextMenu(m.TryGetProperty("sel", out var sel) ? sel.GetString() ?? "" : "");

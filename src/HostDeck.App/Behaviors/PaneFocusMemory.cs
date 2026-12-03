@@ -23,15 +23,39 @@ internal static class PaneFocusMemory
             var saved = remembered;
             remembered = null;
             if (saved is null) return;
-            // Nach WPFs eigener Fokus-Wiederherstellung (und deren Fokus-Anforderungen auf Input-Priorität) ausführen
-            window.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            // Nach WPFs eigener Fokus-Wiederherstellung (und deren Fokus-Anforderungen auf Input-Priorität) ausführen –
+            // und ein zweites Mal etwas später: Fokus-Meldungen des Terminals (WebView2, eigener Prozess) kommen verzögert.
+            void Restore()
             {
                 var ws = workspace();
-                if (ws.ActivePane == saved || !ws.Panes.Contains(saved) || MouseButtonDown()) return;
+                if (!window.IsActive || !ws.Panes.Contains(saved) || MouseButtonDown()) return;
+                // Richtiger Bereich aktiv und die Tastatur nicht in einem anderen Bereich (z. B. im Baum) ⇒ nichts tun
+                var focusedPane = PaneOf(System.Windows.Input.Keyboard.FocusedElement as DependencyObject);
+                if (ws.ActivePane == saved && (focusedPane is null || focusedPane == saved)) return;
                 ws.ActivePane = saved;
                 saved.SelectedTab?.RequestFocus();
-            });
+            }
+            window.Dispatcher.BeginInvoke(DispatcherPriority.Background, Restore);
+            var later = new DispatcherTimer(DispatcherPriority.Background, window.Dispatcher) { Interval = TimeSpan.FromMilliseconds(300) };
+            var clicked = false;
+            var activatedAt = DateTime.UtcNow;
+            void OnMouse(object? s, System.Windows.Input.MouseButtonEventArgs e) => clicked = true;
+            window.PreviewMouseDown += OnMouse;
+            later.Tick += (_, _) =>
+            {
+                later.Stop();
+                window.PreviewMouseDown -= OnMouse;
+                if (!clicked && Views.TerminalView.LastClickUtc < activatedAt) Restore(); // inzwischen bewusst woanders hingeklickt ⇒ nichts überschreiben
+            };
+            later.Start();
         };
+    }
+
+    private static PaneViewModel? PaneOf(DependencyObject? d)
+    {
+        for (; d is not null; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is Views.PaneView { DataContext: PaneViewModel pane }) return pane;
+        return null;
     }
 
     private static bool MouseButtonDown() =>

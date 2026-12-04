@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.2.0
+
+Everything since 1.1.0 in short:
+
+- **Editing:** Ctrl+Z / Ctrl+Y undo and redo for changes in the connection list (up to 30 steps); discard unsaved
+  library changes; multi-selection in the tree (Ctrl/Shift+click) to assign a vault login or change properties of all
+  selected connections at once (only the fields you change are applied).
+- **Libraries:** version history – every save is kept next to the file with time and user (retention in days).
+- **Vault:** clean up (merge identical credentials, remove unused ones) and delete several entries at once.
+- **Terminal:** PuTTY-like right-click menu; paste confirmation showing the whole text (scrollable, editable, Y/N);
+  Ctrl+V paste as a setting (off by default); Linux-style selection; smarter double-click word selection; keys like
+  Ctrl+K/Z/O/S/L always go to the remote host.
+- **SFTP:** filter by name/pattern and modification date, sorting, date column.
+- **SSH:** asks for the password like PuTTY when none is stored or it was rejected; stored passwords also answer
+  localized prompts (Passwort, Kennwort); simpler protocol choice (SSH1 entries from mRemoteNG connect as SSH).
+- **RDP:** full screen uses the whole monitor; release the keyboard with left Ctrl+Alt (press and release, like VMware);
+  Ctrl+Shift+K/W, Ctrl+Alt+L and Ctrl+Alt+→ work from inside a session; vault logins resolved correctly
+  (DOMAIN\user / UPN, folder logins not hidden by empty imported fields).
+- **Split view & tabs:** clicking a session activates its pane, Ctrl+Tab cycles the visible sessions, Alt+Tab returns
+  to the same pane, layouts with Ctrl+Shift+1…4, tab closes when the session ends normally, double-click reconnects.
+- **Connection editor:** protocol and default port follow each other, RDP tab only where it applies, two-state
+  checkboxes showing the effective value, simpler folder properties, delete a stored password.
+- **Security:** second independent security review with all findings fixed (see [SECURITY.md](SECURITY.md)).
+
 ## 1.1.0
 
 First feature release after 1.0 – everything since 1.0.0 in short:

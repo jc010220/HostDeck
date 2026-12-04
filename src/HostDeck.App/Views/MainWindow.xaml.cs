@@ -262,8 +262,8 @@ public partial class MainWindow : FluentWindow
     private void RegisterShortcuts()
     {
         // Im Terminal nicht greifen: Strg+L/O/N/S … gehören dort der Shell bzw. nano. App-Kürzel leitet das Terminal selbst weiter.
-        void Bind(Key key, ModifierKeys modifiers, Action action) =>
-            InputBindings.Add(new KeyBinding(new RelayCommand(action, () => !KeyboardInTerminal(this)), key, modifiers));
+        var shortcuts = new Behaviors.WindowShortcuts(this, () => KeyboardInTerminal(this));
+        void Bind(Key key, ModifierKeys modifiers, Action action) => shortcuts.Add(key, modifiers, action);
 
         Bind(Key.F, ModifierKeys.Control, FocusSearch);
         Bind(Key.B, ModifierKeys.Control | ModifierKeys.Shift, ToggleSidebar);

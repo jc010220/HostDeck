@@ -99,10 +99,11 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
 
     private static readonly string[] CopyOrder =
     [
-        nameof(Protocol), nameof(Port), nameof(Description), nameof(Tags), nameof(Favorite),
+        // Ja/Nein-Optionen über ihren wirksamen Wert (IsXyz): Das Ziel speichert dann nur eine Abweichung von SEINEM Ordner.
+        nameof(Protocol), nameof(Port), nameof(Description), nameof(Tags), nameof(IsFavorite),
         nameof(Credential), nameof(Username), nameof(Domain), nameof(InheritPassword), nameof(ClearPassword),
         nameof(Resolution), nameof(ColorDepth), nameof(AuthLevel), nameof(Sound), nameof(Drives), nameof(GatewayUsage), nameof(GatewayHost),
-        nameof(UseCredSsp), nameof(RedirectClipboard), nameof(RedirectPrinters), nameof(RedirectKeys), nameof(ConsoleSession), nameof(RestrictedAdmin),
+        nameof(IsCredSsp), nameof(IsRedirectClipboard), nameof(IsRedirectPrinters), nameof(IsRedirectKeys), nameof(IsConsoleSession), nameof(IsRestrictedAdmin),
     ];
 
     /// <summary>

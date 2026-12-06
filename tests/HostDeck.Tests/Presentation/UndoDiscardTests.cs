@@ -199,3 +199,26 @@ public sealed class BulkEditTests
         Assert.False(c.Settings.Rdp.RedirectClipboard);
     }
 }
+
+public sealed class BulkEditCheckboxTests
+{
+    [Fact]
+    public void A_ticked_option_is_effective_for_every_selected_connection_whatever_its_folder_passes_on()
+    {
+        var (vm, dialogs, _, _) = MainViewModelTests.Create();
+        var on = new FolderNode("clipboard on") { Settings = { Rdp = { RedirectClipboard = true } } };
+        var off = new FolderNode("clipboard off") { Settings = { Rdp = { RedirectClipboard = false } } };
+        var a = new ConnectionNode("a") { Hostname = "10.0.0.1", Settings = { Protocol = ProtocolKind.Rdp, Rdp = { RedirectClipboard = false } } };
+        var b = new ConnectionNode("b") { Hostname = "10.0.0.2", Settings = { Protocol = ProtocolKind.Rdp } };
+        on.Add(a); off.Add(b);
+        vm.SessionTree.Add(on); vm.SessionTree.Add(off);
+
+        vm.SessionTree.SelectedItem = vm.SessionTree.FindByNode(a);
+        vm.SessionTree.ToggleMultiSelect(vm.SessionTree.FindByNode(b)!);
+        dialogs.EditAnswer = e => { e.IsRedirectClipboard = true; return e.Apply() is null; };
+        vm.EditItemCommand.Execute(vm.SessionTree.FindByNode(a));
+
+        Assert.True(HostDeck.Core.Inheritance.SettingsResolver.Resolve(a).Rdp.RedirectClipboard);
+        Assert.True(HostDeck.Core.Inheritance.SettingsResolver.Resolve(b).Rdp.RedirectClipboard);   // früher: geerbtes „aus“
+    }
+}

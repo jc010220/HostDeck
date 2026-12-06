@@ -53,7 +53,7 @@ public class TerminalViewModelIntegrationTests
         var out2 = new Capture();
         using var s1 = tab1.Terminal!.Subscribe(out1.Add);
         using var s2 = tab2.Terminal!.Subscribe(out2.Add);
-        Assert.Contains("Verbinde mit", out1.Text);            // Verlauf wird nachgeliefert
+        Assert.Contains("Connecting to", out1.Text);           // Verlauf wird nachgeliefert
 
         // Ohne Multi-Exec: nur Tab 1
         tab1.Terminal.OnUserInput("echo einzel-$((6*7))\r");

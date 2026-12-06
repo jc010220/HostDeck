@@ -21,6 +21,8 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     private readonly Action<TerminalSessionViewModel, string> _routeInput;
     private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
     private ITerminalBackend? _session;
+    private SessionLog? _log;
+    private bool _logTried;
     private CancellationTokenSource? _connectCts;
     private uint _columns = 120, _rows = 32;
 
@@ -64,6 +66,7 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     {
         lock (_outputLock)
         {
+            _log?.Write(text);
             _history.Append(text);
             if (_history.Length > MaxHistoryChars)
             {
@@ -81,17 +84,106 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     public bool IsConnected => _session?.IsConnected == true;
 
     public bool IsSsh => _tab.Protocol is ProtocolKind.Ssh2 or ProtocolKind.Ssh1;
+    public bool IsSerial => _tab.Protocol == ProtocolKind.Serial;
+
+    /// <summary>Datei des Sitzungsprotokolls (null = aus).</summary>
+    public string? LogPath => _log?.Path;
+
+    /// <summary>Sitzungsprotokoll beim ersten Verbinden des Tabs öffnen (Neuverbindungen schreiben in dieselbe Datei).</summary>
+    private void OpenLogOnce()
+    {
+        if (_logTried || !_settings.SessionLogging) return;
+        _logTried = true;
+        var target = IsSerial ? $"{_tab.Connection.Hostname} {_tab.Settings.Serial.Describe()}" : $"{_tab.Protocol.DisplayName()} {_tab.Endpoint}";
+        var log = SessionLog.TryOpen(SessionLog.FolderFor(_settings), _tab.Connection.Name, target, out var error);
+        lock (_outputLock) _log = log;
+        if (log is null) WriteStatus($"Session log could not be created: {error}");
+        else WriteStatus($"Logging this session to {log.Path}");
+    }
+
+    /// <summary>Break-Signal an die serielle Konsole (z. B. Cisco ROMMON).</summary>
+    public async Task SendBreakAsync()
+    {
+        if (_session is SerialSession serial)
+        {
+            await serial.SendBreakAsync();
+            WriteStatus("Break sent.");
+        }
+    }
+
+    private async Task ConnectSerialAsync(CancellationToken ct)
+    {
+        var portName = _tab.Connection.Hostname.Trim();
+        var s = _tab.Settings.Serial;
+        var d = ConnectionSettings.Defaults.Serial;
+        var line = new SerialLine(portName, s.BaudRate ?? d.BaudRate!.Value, s.DataBits ?? d.DataBits!.Value,
+            (System.IO.Ports.Parity)(int)(s.Parity ?? d.Parity!.Value),
+            (s.StopBits ?? d.StopBits) switch
+            {
+                SerialStopBits.OnePointFive => System.IO.Ports.StopBits.OnePointFive,
+                SerialStopBits.Two => System.IO.Ports.StopBits.Two,
+                _ => System.IO.Ports.StopBits.One,
+            },
+            (s.FlowControl ?? d.FlowControl) switch
+            {
+                SerialFlowControl.XonXoff => System.IO.Ports.Handshake.XOnXOff,
+                SerialFlowControl.RtsCts => System.IO.Ports.Handshake.RequestToSend,
+                _ => System.IO.Ports.Handshake.None,
+            });
+        SetState(SessionState.Connecting);
+        WriteStatus($"Opening {portName} ({s.Describe()}{((s.FlowControl ?? d.FlowControl) is { } f && f != SerialFlowControl.None ? ", " + f : "")}) …");
+        if (portName.Length == 0)
+        {
+            SetState(SessionState.Failed);
+            WriteStatus("No COM port set – enter it in the connection properties (e.g. COM3).");
+            return;
+        }
+        var session = new SerialSession(line) { HighlightingEnabled = _settings.TerminalHighlighting };
+        Wire(session);
+        try
+        {
+            await session.ConnectAsync(ct);
+            if (ct.IsCancellationRequested) { await session.DisposeAsync(); return; }
+            _session = session;
+            SetState(SessionState.Connected);
+            WriteStatus("Connected. Press Enter if the device shows nothing yet.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await session.DisposeAsync();
+            ReportCancelled();
+        }
+        catch (Exception ex)
+        {
+            await session.DisposeAsync();
+            SetState(SessionState.Failed);
+            var available = SerialSession.AvailablePorts();
+            var hint = available.Count == 0 ? "No COM ports found on this PC." : $"Available: {string.Join(", ", available)}.";
+            WriteStatus(ex switch
+            {
+                UnauthorizedAccessException => $"{portName} is in use by another program (PuTTY, another tab?). Press Enter to try again.",
+                FileNotFoundException or IOException when !available.Contains(portName, StringComparer.OrdinalIgnoreCase)
+                    => $"{portName} not found – is the USB console cable plugged in? {hint}",
+                ArgumentException => $"Invalid serial settings for {portName}: {ex.Message}",
+                _ => $"Could not open {portName}: {ex.Message} {hint}",
+            });
+            if (ex is not (UnauthorizedAccessException or IOException or ArgumentException or InvalidOperationException))
+                AppLog.Error($"Serial {portName}", ex);
+        }
+    }
 
     [RelayCommand]
     public async Task ConnectAsync()
     {
         if (_tab.State is SessionState.Connecting or SessionState.Connected) return;
         await DisposeSessionAsync();
+        OpenLogOnce();
         var cts = new CancellationTokenSource();
         _connectCts = cts;
         try
         {
             if (IsSsh) await ConnectSshAsync(cts.Token);
+            else if (IsSerial) await ConnectSerialAsync(cts.Token);
             else await ConnectTelnetAsync(raw: _tab.Protocol == ProtocolKind.Raw, cts.Token);
         }
         finally
@@ -327,6 +419,9 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     {
         try { _connectCts?.Cancel(); } catch (ObjectDisposedException) { } // Tab während des Aufbaus geschlossen
         await DisposeSessionAsync();
+        SessionLog? log;
+        lock (_outputLock) { log = _log; _log = null; }
+        log?.Dispose();
     }
 }
 

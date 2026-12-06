@@ -95,6 +95,7 @@ public sealed class ReachabilityMonitor(SessionTreeViewModel tree, Func<bool> en
         if (Uri.TryCreate(host, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") return (uri.Host, uri.Port);
         // Ohne eigenen Port gilt der Standardport des Protokolls (früher: 0 ⇒ nie geprüft, kein Online-Status)
         var settings = SettingsResolver.Resolve(node);
+        if (settings.Protocol == ProtocolKind.Serial) return ("", 0); // COM-Port – nichts im Netz zu prüfen
         var port = settings.Port ?? ProtocolDefaults.DefaultPort(settings.Protocol ?? ProtocolKind.Rdp);
         return (host.Split('/')[0], port);
     }

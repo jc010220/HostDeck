@@ -105,6 +105,28 @@ public partial class SettingsWindow : FluentWindow
         if (dialog.ShowDialog(this) == true) vm.BackupFolder = dialog.FolderName;
     }
 
+    private void OnBrowseSessionLogFolder(object sender, RoutedEventArgs e)
+    {
+        var vm = (SettingsViewModel)DataContext;
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Folder for session logs" };
+        if (System.IO.Directory.Exists(vm.EffectiveSessionLogFolder)) dialog.InitialDirectory = vm.EffectiveSessionLogFolder;
+        if (dialog.ShowDialog(this) == true) vm.SessionLogFolder = dialog.FolderName;
+    }
+
+    private void OnOpenSessionLogFolder(object sender, RoutedEventArgs e)
+    {
+        var folder = ((SettingsViewModel)DataContext).EffectiveSessionLogFolder;
+        try
+        {
+            System.IO.Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = false });
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            System.Windows.MessageBox.Show(this, ex.Message, "Session logs");
+        }
+    }
+
     private void OnOpenBackupFolder(object sender, RoutedEventArgs e)
     {
         var vm = (SettingsViewModel)DataContext;

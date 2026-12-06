@@ -25,6 +25,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _sftpFollows = settings.SftpFollowsTerminal;
         _rightClickMenu = settings.TerminalRightClickMenu;
         _ctrlVPaste = settings.TerminalCtrlVPaste;
+        _sessionLogging = settings.SessionLogging;
+        _sessionLogFolder = settings.SessionLogFolder ?? "";
         _closeTabOnSessionEnd = settings.CloseTabOnSessionEnd;
         _confirmMultiLinePaste = settings.ConfirmMultiLinePaste;
         _restoreWorkspace = settings.RestoreWorkspaceOnStart;
@@ -58,6 +60,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _sftpFollows;
     [ObservableProperty] private bool _rightClickMenu;
     [ObservableProperty] private bool _ctrlVPaste;
+    [ObservableProperty] private bool _sessionLogging;
+    [ObservableProperty] private string _sessionLogFolder;
+    public string SessionLogFolderHint => SessionLog.DefaultFolder;
+    /// <summary>Ordner, in den gerade geschrieben würde (eigene Angabe oder Standard).</summary>
+    public string EffectiveSessionLogFolder => string.IsNullOrWhiteSpace(SessionLogFolder) ? SessionLog.DefaultFolder : SessionLogFolder.Trim();
     [ObservableProperty] private bool _closeTabOnSessionEnd;
     [ObservableProperty] private bool _confirmMultiLinePaste;
     [ObservableProperty] private bool _restoreWorkspace;
@@ -261,6 +268,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings.SftpFollowsTerminal = SftpFollows;
         _settings.TerminalRightClickMenu = RightClickMenu;
         _settings.TerminalCtrlVPaste = CtrlVPaste;
+        _settings.SessionLogging = SessionLogging;
+        _settings.SessionLogFolder = string.IsNullOrWhiteSpace(SessionLogFolder) ? null : SessionLogFolder.Trim();
         _settings.CloseTabOnSessionEnd = CloseTabOnSessionEnd;
         _settings.ConfirmMultiLinePaste = ConfirmMultiLinePaste;
         _settings.RestoreWorkspaceOnStart = RestoreWorkspace;

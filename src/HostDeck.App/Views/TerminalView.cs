@@ -112,6 +112,14 @@ public sealed class TerminalView : Border
         {
             menu.Items.Add(new Separator());
             Item("Reconnect", null, () => tab.ReconnectCommand.Execute(null), !connected && tab.State != SessionState.Connecting);
+            if (_terminal is { IsSerial: true } serial)
+                Item("Send break", null, () => _ = serial.SendBreakAsync(), connected);
+            if (_terminal?.LogPath is { } logPath)
+                Item("Show session log", null, () =>
+                {
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{logPath}\"") { UseShellExecute = false }); }
+                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                });
             Item("Duplicate session", null, () => tab.RequestDuplicateCommand.Execute(null));
             Item("Duplicate in split view", "Ctrl+Shift+D", () => tab.RequestDuplicateSplitCommand.Execute(null));
             Item("Open in new window", null, () => tab.RequestDetachCommand.Execute(null));

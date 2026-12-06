@@ -98,6 +98,10 @@ public sealed class AppSettings
     public bool TerminalRightClickMenu { get; set; } = true;
     /// <summary>Strg+V fügt im Terminal ein (wie Windows Terminal). Standard aus: ^V geht an den Server.</summary>
     public bool TerminalCtrlVPaste { get; set; }
+    /// <summary>Terminal-Sitzungen (SSH, Telnet, seriell) als Textdatei mitschreiben. Standard aus.</summary>
+    public bool SessionLogging { get; set; }
+    /// <summary>Ordner der Sitzungsprotokolle; leer = Dokumente\HostDeck\Session logs.</summary>
+    public string? SessionLogFolder { get; set; }
     /// <summary>Tab schließen, wenn die Sitzung regulär beendet wird (exit/logout, RDP-Abmeldung) – nicht bei Verbindungsabbruch.</summary>
     public bool CloseTabOnSessionEnd { get; set; } = true;
     /// <summary>Mehrzeiliges Einfügen per Tastatur (Strg+V, Strg+Umschalt+V) bestätigen. Über das Rechtsklick-Menü nie.</summary>

@@ -19,6 +19,8 @@ public enum ProtocolKind
     AnyDesk,
     Ica,
     ExternalApp,
+    /// <summary>Serielle Konsole (COM-Port, z. B. Switch/Firewall am Konsolenkabel). Nur HostDeck – mRemoteNG kennt das nicht.</summary>
+    Serial,
 }
 
 public static class ProtocolNames
@@ -42,6 +44,7 @@ public static class ProtocolNames
         ProtocolKind.AnyDesk => "AnyDesk",
         ProtocolKind.Ica => "ICA",
         ProtocolKind.ExternalApp => "External app",
+        ProtocolKind.Serial => "Serial (COM)",
         _ => protocol.ToString(),
     };
 }
@@ -98,3 +101,12 @@ public enum VncProxyType { ProxyNone, ProxyHTTP, ProxySocks5, ProxyUltra }
 public enum VncColors { ColNormal, Col8Bit }
 
 public enum VncSmartSizeMode { SmartSNo, SmartSFree, SmartSAspect }
+
+// ---- Seriell -------------------------------------------------------------
+
+public enum SerialParity { None, Odd, Even, Mark, Space }
+
+public enum SerialStopBits { One, OnePointFive, Two }
+
+/// <summary>Flusssteuerung wie in PuTTY: keine, XON/XOFF (Software), RTS/CTS (Hardware).</summary>
+public enum SerialFlowControl { None, XonXoff, RtsCts }

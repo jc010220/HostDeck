@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+- **Serial connections (COM port):** new protocol “Serial (COM)” for console cables to switches, firewalls and routers –
+  COM port suggestions, speed, data bits, parity, stop bits and flow control (default 9600 8N1), “Send break” in the
+  right-click menu, quick connect with `COM3` or `COM3 115200`. In shared libraries they appear as RAW to mRemoteNG.
+- **Session logging:** optionally write terminal sessions (SSH, Telnet, serial) to text files like PuTTY – colors and
+  control sequences removed, one file per tab. Settings → Behavior, off by default.
+
 ## 1.2.0
 
 Everything since 1.1.0 in short:

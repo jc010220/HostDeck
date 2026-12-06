@@ -9,6 +9,9 @@ public sealed record QuickConnectTarget(ProtocolKind Protocol, string Host, int?
 {
     public int EffectivePort => Port ?? ProtocolDefaults.DefaultPort(Protocol);
 
+    /// <summary>Nur seriell: Geschwindigkeit („COM3 115200“); null = Standard 9600.</summary>
+    public int? BaudRate { get; init; }
+
     public string DisplayName => Username is { Length: > 0 } u ? $"{u}@{Host}" : Host;
 
     /// <summary>Normierte Form für den Verlauf – nur geprüfte Felder, niemals ein Passwort.</summary>
@@ -16,6 +19,8 @@ public sealed record QuickConnectTarget(ProtocolKind Protocol, string Host, int?
     {
         get
         {
+            if (Protocol == ProtocolKind.Serial)
+                return $"serial {Host}" + (BaudRate is { } baud ? $" {baud.ToString(CultureInfo.InvariantCulture)}" : "");
             var scheme = Protocol switch
             {
                 ProtocolKind.Ssh2 or ProtocolKind.Ssh1 => "ssh", ProtocolKind.Rdp => "rdp", ProtocolKind.Telnet => "telnet",
@@ -34,6 +39,7 @@ public sealed record QuickConnectTarget(ProtocolKind Protocol, string Host, int?
         var node = new ConnectionNode(DisplayName) { Hostname = Host };
         node.Settings.Protocol = Protocol;
         node.Settings.Port = Port;
+        if (BaudRate is { } baud) node.Settings.Serial.BaudRate = baud;
         if (Username is not null) node.Settings.Username = Username;
         if (Domain is not null) node.Settings.Domain = Domain;
         return node;
@@ -65,6 +71,10 @@ public static partial class QuickConnectParser
         ["raw"] = ProtocolKind.Raw,
     };
 
+    /// <summary>Serielle Konsole: „COM3“, „COM3 115200“, „serial COM3 9600“.</summary>
+    [GeneratedRegex(@"^(?:serial\s+)?(?<port>COM\d{1,3})(?:\s+(?<baud>\d{3,7}))?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SerialRegex();
+
     [GeneratedRegex(@"^(?<scheme>[a-z]+)://(?<rest>.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex UrlRegex();
 
@@ -94,6 +104,14 @@ public static partial class QuickConnectParser
         target = null;
         if (string.IsNullOrWhiteSpace(input)) return false;
         var text = input.Trim();
+
+        if (SerialRegex().Match(text) is { Success: true } serial)
+        {
+            int? baud = int.TryParse(serial.Groups["baud"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var b) && b is >= 50 and <= 4_000_000 ? b : null;
+            if (serial.Groups["baud"].Success && baud is null) return false;
+            target = new QuickConnectTarget(ProtocolKind.Serial, serial.Groups["port"].Value.ToUpperInvariant(), null, null, null) { BaudRate = baud };
+            return true;
+        }
 
         // 1) URL-Form: scheme://[user@]host[:port]
         if (UrlRegex().Match(text) is { Success: true } url && Schemes.TryGetValue(url.Groups["scheme"].Value, out var urlProtocol))

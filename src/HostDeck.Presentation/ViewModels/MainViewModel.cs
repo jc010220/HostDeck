@@ -76,7 +76,7 @@ public sealed partial class MainViewModel : ObservableObject
             StatusText = $"Session ended: {t.Connection.Name}";
         };
         if (!transient) RememberRecent(connection.Id);
-        if (tab.Protocol is ProtocolKind.Ssh2 or ProtocolKind.Ssh1 or ProtocolKind.Telnet or ProtocolKind.Raw)
+        if (tab.Protocol is ProtocolKind.Ssh2 or ProtocolKind.Ssh1 or ProtocolKind.Telnet or ProtocolKind.Raw or ProtocolKind.Serial)
         {
             tab.Terminal = new TerminalSessionViewModel(tab, _store, _dialogs, Settings, RouteTerminalInput);
             _ = tab.Terminal.ConnectAsync();
@@ -751,7 +751,9 @@ public sealed partial class MainViewModel : ObservableObject
         else if (QuickConnectParser.TryParse(text, QuickConnectProtocol.Value ?? Settings.QuickConnectDefaultProtocol, out var target, inferFromPort: QuickConnectProtocol.Value is null))
         {
             Workspace.Open(CreateTab(target!.ToConnection(), new CredentialVault(), transient: true));
-            StatusText = $"Quick connect: {target.Protocol.DisplayName()} → {target.Host}:{target.EffectivePort}";
+            StatusText = target.Protocol == ProtocolKind.Serial
+                ? $"Quick connect: serial console {target.Host} ({target.BaudRate ?? 9600} baud)"
+                : $"Quick connect: {target.Protocol.DisplayName()} → {target.Host}:{target.EffectivePort}";
             text = target.HistoryText; // nur geprüfte Felder speichern
         }
         else

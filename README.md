@@ -5,7 +5,7 @@
 [![CI](https://github.com/jc010220/HostDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/jc010220/HostDeck/actions/workflows/ci.yml)
 
 Connection manager for Windows 11: mRemoteNG-compatible, with MobaXterm-style usability.
-RDP · SSH (+ SFTP) · Telnet · raw TCP · VNC · HTTP/HTTPS · encrypted database · quick search · shared team library.
+RDP · SSH (+ SFTP) · Telnet · raw TCP · serial (COM) · VNC · HTTP/HTTPS · encrypted database · quick search · shared team library.
 
 [![HostDeck in 20 seconds: split view, multi-exec, Ctrl+K quick search and team library sync](docs/media/hostdeck-launch.gif)](docs/media/hostdeck-launch.mp4)
 
@@ -42,10 +42,10 @@ If mRemoteNG is installed, HostDeck offers to import `%APPDATA%\mRemoteNG\confCo
 
 | Area | |
 |---|---|
-| **Protocols** | RDP (native Windows client, live resolution, DPI scaling, RD Gateway, Restricted Admin), SSH (password/key/OTP, host key verification), Telnet (auto-login for network devices), raw TCP, VNC (built-in client: ZRLE/Hextile), HTTP/HTTPS (WebView2, login from the vault) |
+| **Protocols** | RDP (native Windows client, live resolution, DPI scaling, RD Gateway, Restricted Admin), SSH (password/key/OTP, host key verification), Telnet (auto-login for network devices), raw TCP, serial console (COM port, baud/parity/flow control, send break; quick connect `COM3 115200`), VNC (built-in client: ZRLE/Hextile), HTTP/HTTPS (WebView2, login from the vault) |
 | **Usability** | Quick search **Ctrl+K** (fuzzy over name, IP, folder, tags and commands; only commands with `>`), quick connect `ssh user@host` (protocol picker next to the field; known ports like `:3389`/`:22`/`:5900` select RDP/SSH/VNC automatically), filter, drag & drop, favorites, recently used, duplicate connections |
 | **Windows** | Tabs, split view 1/2/2/4 with movable splitters, drag tabs into their own windows (second monitor), save workspaces and restore them on startup, collapsible sidebar |
-| **Terminal** | xterm.js: colors, Unicode, search, zoom, select = copy, right-click menu (copy, paste, find, copy all, clear, reset, reconnect, duplicate, duplicate in split view), syntax highlighting (errors/warnings/IPs), multi-execution, snippets with placeholders |
+| **Terminal** | xterm.js: colors, Unicode, search, zoom, select = copy, right-click menu (copy, paste, find, copy all, clear, reset, reconnect, duplicate, duplicate in split view), syntax highlighting (errors/warnings/IPs), multi-execution, snippets with placeholders ; optional session logging to text files (Settings → Behavior, off by default) |
 | **SFTP** | Sidebar automatically follows `cd` in the terminal, upload via drag & drop, download, rename, delete |
 | **Team** | Shared libraries (`confCons.xml` on a network share) with KeePass-style sync (**Ctrl+S**), several at once (one per team, or your own file on OneDrive), read-only mode for jump hosts |
 | **Security** | AES-256 encrypted database (SQLCipher v4) with Argon2id, credential vault with search, secure RDP defaults, import security check, no plain-text passwords on disk |

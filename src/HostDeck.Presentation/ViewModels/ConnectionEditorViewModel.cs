@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using HostDeck.Core.Inheritance;
 using HostDeck.Core.Model;
+using HostDeck.Protocols.Ssh;
 
 namespace HostDeck.Presentation.ViewModels;
 
@@ -65,6 +66,14 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         _drives = Find(DriveOptions = Options(_inherited.Rdp.RedirectDiskDrives), r.RedirectDiskDrives);
         _gatewayUsage = Find(GatewayUsageOptions = Options(_inherited.Rdp.Gateway.Usage), r.Gateway.Usage);
         _gatewayHost = r.Gateway.Hostname ?? "";
+        var serial = s.Serial;
+        var inheritedSerial = _inherited.Serial;
+        _baudRate = serial.BaudRate?.ToString(CultureInfo.InvariantCulture) ?? "";
+        DataBitsOptions = [new Option<int>(null, $"(inherited: {inheritedSerial.DataBits})"), .. new[] { 8, 7, 6, 5 }.Select(b => new Option<int>(b, b.ToString(CultureInfo.InvariantCulture)))];
+        _dataBits = DataBitsOptions.FirstOrDefault(o => o.Value == serial.DataBits) ?? DataBitsOptions[0];
+        _parity = Find(ParityOptions = Options(inheritedSerial.Parity), serial.Parity);
+        _stopBits = Find(StopBitsOptions = Options(inheritedSerial.StopBits), serial.StopBits);
+        _flowControl = Find(FlowControlOptions = Options(inheritedSerial.FlowControl), serial.FlowControl);
         _useCredSsp = r.UseCredSsp;
         _redirectClipboard = r.RedirectClipboard;
         _redirectPrinters = r.RedirectPrinters;
@@ -95,6 +104,8 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         [nameof(ColorDepth)] = nameof(ColorOptions), [nameof(AuthLevel)] = nameof(AuthLevelOptions),
         [nameof(Sound)] = nameof(SoundOptions), [nameof(Drives)] = nameof(DriveOptions),
         [nameof(GatewayUsage)] = nameof(GatewayUsageOptions), [nameof(Credential)] = nameof(CredentialOptions),
+        [nameof(DataBits)] = nameof(DataBitsOptions), [nameof(Parity)] = nameof(ParityOptions),
+        [nameof(StopBits)] = nameof(StopBitsOptions), [nameof(FlowControl)] = nameof(FlowControlOptions),
     };
 
     private static readonly string[] CopyOrder =
@@ -104,6 +115,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         nameof(Credential), nameof(Username), nameof(Domain), nameof(InheritPassword), nameof(ClearPassword),
         nameof(Resolution), nameof(ColorDepth), nameof(AuthLevel), nameof(Sound), nameof(Drives), nameof(GatewayUsage), nameof(GatewayHost),
         nameof(IsCredSsp), nameof(IsRedirectClipboard), nameof(IsRedirectPrinters), nameof(IsRedirectKeys), nameof(IsConsoleSession), nameof(IsRestrictedAdmin),
+        nameof(BaudRate), nameof(DataBits), nameof(Parity), nameof(StopBits), nameof(FlowControl),
     ];
 
     /// <summary>
@@ -150,12 +162,33 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     private readonly bool _keepSsh1;
 
     private static readonly HashSet<ProtocolKind> SupportedProtocols =
-        [ProtocolKind.Rdp, ProtocolKind.Ssh2, ProtocolKind.Telnet, ProtocolKind.Raw, ProtocolKind.Vnc, ProtocolKind.Http, ProtocolKind.Https];
+        [ProtocolKind.Rdp, ProtocolKind.Ssh2, ProtocolKind.Telnet, ProtocolKind.Raw, ProtocolKind.Serial, ProtocolKind.Vnc, ProtocolKind.Http, ProtocolKind.Https];
     public string PortPlaceholder => _inherited.Port is { } p && IsInheritedProtocolPort && Protocol.Value is null ? $"inherited: {p}" : $"default: {ProtocolDefaults.DefaultPort(EffectiveProtocol)}";
     private ProtocolKind EffectiveProtocol => Protocol.Value ?? _inherited.Protocol ?? ProtocolKind.Rdp;
 
     /// <summary>RDP-Reiter nur bei RDP-Verbindungen; Ordner zeigen ihn immer (Vorgaben für die Einträge darin).</summary>
     public bool ShowRdpTab => IsFolder || EffectiveProtocol == ProtocolKind.Rdp;
+
+    // ---- Seriell (COM-Port statt Hostname, keine Portnummer) ------------------------------------------
+    public bool IsSerial => IsConnection && EffectiveProtocol == ProtocolKind.Serial;
+    public bool ShowNetworkHost => ShowHost && !IsSerial;
+    public bool ShowSerialPort => ShowHost && IsSerial;
+    public bool ShowPort => !IsSerial;
+    /// <summary>COM-Ports dieses PCs als Vorschlag (eingeben lässt sich jeder Name, z. B. für ein später eingestecktes Kabel).</summary>
+    public IReadOnlyList<string> SerialPorts { get; } = IsSerialCapable() ? SerialSession.AvailablePorts() : [];
+    public IReadOnlyList<string> BaudRates { get; } = ["1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"];
+    public IReadOnlyList<Option<int>> DataBitsOptions { get; }
+    public IReadOnlyList<Option<SerialParity>> ParityOptions { get; }
+    public IReadOnlyList<Option<SerialStopBits>> StopBitsOptions { get; }
+    public IReadOnlyList<Option<SerialFlowControl>> FlowControlOptions { get; }
+    [ObservableProperty] private string _baudRate;
+    [ObservableProperty] private Option<int> _dataBits;
+    [ObservableProperty] private Option<SerialParity> _parity;
+    [ObservableProperty] private Option<SerialStopBits> _stopBits;
+    [ObservableProperty] private Option<SerialFlowControl> _flowControl;
+    public string BaudRatePlaceholder => $"inherited: {_inherited.Serial.BaudRate}";
+
+    private static bool IsSerialCapable() => OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
     private bool IsInheritedProtocolPort => _node.Parent is not null && SettingsResolver.FindOrigin(_node.Parent, x => x.Port) is not null;
     public string DescriptionPlaceholder => Hint(_inherited.Description);
     public string TagsPlaceholder => Hint(_inherited.EnvironmentTags);
@@ -177,6 +210,10 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(PortPlaceholder));
         OnPropertyChanged(nameof(ShowRdpTab));
+        OnPropertyChanged(nameof(IsSerial));
+        OnPropertyChanged(nameof(ShowNetworkHost));
+        OnPropertyChanged(nameof(ShowSerialPort));
+        OnPropertyChanged(nameof(ShowPort));
         if (_syncing || oldValue is null) return;
         _autoSwitchedFrom = null; // bewusst gewählt
         var oldProtocol = oldValue.Value ?? _inherited.Protocol ?? ProtocolKind.Rdp;
@@ -388,6 +425,13 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
                 return "The port must be a number between 1 and 65535.";
             port = p;
         }
+        int? baud = null;
+        if (BaudRate.Trim().Length > 0)
+        {
+            if (!int.TryParse(BaudRate.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var b) || b is < 50 or > 4_000_000)
+                return "The baud rate must be a number like 9600 or 115200.";
+            baud = b;
+        }
 
         _node.Name = Name.Trim();
         if (_node is ConnectionNode c) c.Hostname = Hostname.Trim();
@@ -421,6 +465,13 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         r.RedirectKeys = RedirectKeys;
         r.UseConsoleSession = ConsoleSession;
         r.UseRestrictedAdmin = RestrictedAdmin;
+
+        var serial = s.Serial;
+        serial.BaudRate = baud;
+        serial.DataBits = DataBits.Value;
+        serial.Parity = Parity.Value;
+        serial.StopBits = StopBits.Value;
+        serial.FlowControl = FlowControl.Value;
         return null;
     }
 
@@ -444,6 +495,8 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         RdpDiskDrives dd => dd switch { RdpDiskDrives.None => "None", RdpDiskDrives.Local => "Local drives", RdpDiskDrives.All => "All (incl. USB)", _ => "Custom" },
         RdGatewayUsage g => g switch { RdGatewayUsage.Never => "Never", RdGatewayUsage.Always => "Always", _ => "Detect automatically" },
         ProtocolKind p => p.DisplayName(),
+        SerialStopBits sb => sb switch { SerialStopBits.OnePointFive => "1.5", SerialStopBits.Two => "2", _ => "1" },
+        SerialFlowControl f => f switch { SerialFlowControl.XonXoff => "XON/XOFF (software)", SerialFlowControl.RtsCts => "RTS/CTS (hardware)", _ => "None" },
         _ => value.ToString()!,
     };
 }

@@ -36,7 +36,7 @@ Depends: libc6, libstdc++6, libssl3 | libssl3t64, libicu70 | libicu72 | libicu74
 Recommends: freerdp3-x11
 Suggests: libsecret-1-0
 Homepage: https://github.com/jc010220/HostDeck
-Description: Connection manager for RDP, SSH, SFTP, Telnet and VNC
+Description: Connection manager for RDP, SSH, SFTP, Telnet, serial and VNC
  mRemoteNG-compatible connection manager with an encrypted database (SQLCipher,
  Argon2id), shared team libraries, quick search, split view, built-in terminal
  and SFTP browser. RDP sessions use FreeRDP 3 (package freerdp3-x11).

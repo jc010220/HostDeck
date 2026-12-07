@@ -4,7 +4,7 @@
                xmlns:vm="using:HostDeck.Presentation.ViewModels"
                x:Class="HostDeck.Linux.Views.ConnectionEditorWindow"
                x:DataType="vm:ConnectionEditorViewModel"
-               Title="Properties" Width="640" Height="660" MinHeight="480">
+               Title="Properties" Width="720" Height="660" MinHeight="480">
     <v:ModalWindow.Styles>
         <Style Selector="TextBlock.label">
             <Setter Property="Margin" Value="0,10,0,4" />

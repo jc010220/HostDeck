@@ -53,6 +53,12 @@ public sealed class DialogService : IDialogService
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
+    public int? Choose(string title, string message, IReadOnlyList<string> options, int selected = 0)
+    {
+        var dialog = new ChoiceDialog(title, message, options, selected) { Owner = Owner };
+        return dialog.ShowDialog() == true && dialog.SelectedIndex >= 0 ? dialog.SelectedIndex : null;
+    }
+
     public bool EditConnection(HostDeck.Presentation.ViewModels.ConnectionEditorViewModel editor) =>
         new ConnectionEditorWindow(editor) { Owner = Owner }.ShowDialog() == true;
 

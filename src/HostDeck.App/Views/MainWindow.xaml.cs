@@ -70,6 +70,7 @@ public partial class MainWindow : FluentWindow
             window.Show();
         };
         Activated += (_, _) => viewModel.FocusedWorkspace = viewModel.Workspace;
+        Behaviors.PaneFocusMemory.Attach(this, () => viewModel.Workspace);
         RestorePlacement(viewModel.Settings.MainWindow);
         Closing += (_, _) =>
         {
@@ -129,7 +130,8 @@ public partial class MainWindow : FluentWindow
     internal static bool IsInsideTerminal(DependencyObject? d)
     {
         for (; d is not null; d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-            if (d is TerminalView) return true;
+            // Terminal und die eingebettete RDP-Sitzung: deren Tasten (Strg+Z, Strg+N, Strg+S …) gehören dem Remote-Host
+            if (d is TerminalView or System.Windows.Forms.Integration.WindowsFormsHost { Parent: Rdp.RdpView }) return true;
         return false;
     }
 
@@ -260,8 +262,8 @@ public partial class MainWindow : FluentWindow
     private void RegisterShortcuts()
     {
         // Im Terminal nicht greifen: Strg+L/O/N/S … gehören dort der Shell bzw. nano. App-Kürzel leitet das Terminal selbst weiter.
-        void Bind(Key key, ModifierKeys modifiers, Action action) =>
-            InputBindings.Add(new KeyBinding(new RelayCommand(action, () => !KeyboardInTerminal(this)), key, modifiers));
+        var shortcuts = new Behaviors.WindowShortcuts(this, () => KeyboardInTerminal(this));
+        void Bind(Key key, ModifierKeys modifiers, Action action) => shortcuts.Add(key, modifiers, action);
 
         Bind(Key.F, ModifierKeys.Control, FocusSearch);
         Bind(Key.B, ModifierKeys.Control | ModifierKeys.Shift, ToggleSidebar);
@@ -340,6 +342,9 @@ public partial class MainWindow : FluentWindow
     {
         if (e.OriginalSource is DependencyObject d && FindAncestor<System.Windows.Controls.TreeViewItem>(d) is { } container)
         {
+            // Rechtsklick außerhalb der Mehrfachauswahl ⇒ diese aufheben (das Menü wirkt dann auf den einen Eintrag)
+            if (container.DataContext is TreeItemViewModel { IsMultiSelected: false } && _vm.SessionTree.MultiSelection.Count > 0)
+                _vm.SessionTree.ClearMultiSelection();
             container.IsSelected = true;
             container.Focus();
         }
@@ -349,10 +354,40 @@ public partial class MainWindow : FluentWindow
         }
     }
 
+    /// <summary>
+    /// Strg+Klick: einzelne Einträge zur Mehrfachauswahl hinzufügen/entfernen; Umschalt+Klick: Bereich markieren.
+    /// Normaler Klick hebt die Mehrfachauswahl auf.
+    /// </summary>
+    private void OnTreePreviewLeftClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not DependencyObject d || FindAncestor<System.Windows.Controls.TreeViewItem>(d) is not { DataContext: TreeItemViewModel item }) return;
+        if (FindAncestor<System.Windows.Controls.Primitives.ToggleButton>(d) is not null) return; // Auf-/Zuklappen
+        var mods = Keyboard.Modifiers;
+        if (mods.HasFlag(ModifierKeys.Control))
+        {
+            _vm.SessionTree.ToggleMultiSelect(item);
+            e.Handled = true;
+        }
+        else if (mods.HasFlag(ModifierKeys.Shift))
+        {
+            _vm.SessionTree.SelectRange(item);
+            e.Handled = true;
+        }
+        else if (_vm.SessionTree.MultiSelection.Count > 0)
+        {
+            _vm.SessionTree.ClearMultiSelection();
+        }
+    }
+
     /// <summary>Nur sinnvolle Einträge zeigen: Verbindung, Ordner, Team-Ordner oder leere Fläche.</summary>
     private void OnTreeContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         var item = _vm.SessionTree.SelectedItem;
+        var multi = _vm.SessionTree.MultiSelection.Count;
+        MenuAssignLogin.Header = multi > 1 ? $"Assign login to {multi} selected …" : "Assign login …";
+        MenuAssignLogin.Visibility = multi > 1 ? Visibility.Visible : Visibility.Collapsed;
+        MenuProperties.Header = multi > 1 ? $"Properties of {multi} selected …" : "Properties …";
+        MenuSepMulti.Visibility = MenuAssignLogin.Visibility;
         var isConnection = item is { IsFolder: false };
         var isTeamRoot = item is { IsTeam: true };
         var isFolder = item is { IsFolder: true } && !isTeamRoot;
@@ -403,6 +438,7 @@ public partial class MainWindow : FluentWindow
 
     private void OnTreeKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _vm.SessionTree.MultiSelection.Count > 0) { _vm.SessionTree.ClearMultiSelection(); e.Handled = true; return; }
         var item = _vm.SessionTree.SelectedItem;
         if (item is null) return;
         switch (e.Key)

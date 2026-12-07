@@ -13,7 +13,7 @@ public partial class ConnectionEditorWindow : FluentWindow
         _vm = vm;
         DataContext = vm;
         InitializeComponent();
-        Loaded += (_, _) => { NameBox.Focus(); NameBox.SelectAll(); };
+        Loaded += (_, _) => { if (!vm.IsBulk) { NameBox.Focus(); NameBox.SelectAll(); } };
     }
 
     private void OnSave(object sender, RoutedEventArgs e)

@@ -58,6 +58,7 @@ public sealed class ConnectionSettings
     public SshSettings Ssh { get; set; } = new();
     public RdpSettings Rdp { get; set; } = new();
     public VncSettings Vnc { get; set; } = new();
+    public SerialSettings Serial { get; set; } = new();
 
     /// <summary>Eingebaute Standardwerte (Wurzel der Vererbungskette).</summary>
     public static ConnectionSettings Defaults { get; } = CreateDefaults();
@@ -146,6 +147,15 @@ public sealed class ConnectionSettings
                 Domain = "",
                 AccessToken = "",
             },
+        },
+        Serial = new SerialSettings
+        {
+            // Üblich für Netzwerkgeräte-Konsolen (Cisco, HPE/Aruba, Fortinet, Juniper …): 9600 8N1 ohne Flusssteuerung
+            BaudRate = 9600,
+            DataBits = 8,
+            Parity = SerialParity.None,
+            StopBits = SerialStopBits.One,
+            FlowControl = SerialFlowControl.None,
         },
         Vnc = new VncSettings
         {
@@ -238,6 +248,20 @@ public sealed class RdGatewaySettings
     public string? Password { get; set; }
     public string? Domain { get; set; }
     public string? AccessToken { get; set; }
+}
+
+/// <summary>Serielle Verbindung: Der COM-Port steht im Hostnamen (z. B. „COM3“).</summary>
+[SettingsGroup]
+public sealed class SerialSettings
+{
+    public int? BaudRate { get; set; }
+    public int? DataBits { get; set; }
+    public SerialParity? Parity { get; set; }
+    public SerialStopBits? StopBits { get; set; }
+    public SerialFlowControl? FlowControl { get; set; }
+
+    /// <summary>Kurzform wie „9600 8N1“.</summary>
+    public string Describe() => $"{BaudRate} {DataBits}{Parity switch { SerialParity.Odd => 'O', SerialParity.Even => 'E', SerialParity.Mark => 'M', SerialParity.Space => 'S', _ => 'N' }}{StopBits switch { SerialStopBits.OnePointFive => "1.5", SerialStopBits.Two => "2", _ => "1" }}";
 }
 
 [SettingsGroup]

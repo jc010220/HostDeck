@@ -41,13 +41,19 @@ public static class CredentialResolver
     private static (string? Value, Credential? Vault, TreeNode? Origin) Pick(
         TreeNode node, CredentialVault vault, Func<ConnectionSettings, string?> inline, Func<Credential, string> fromVault)
     {
+        // Leere eigene Werte (mRemoteNG schreibt oft Username="" Password="") verdecken keinen Vault-Eintrag weiter oben –
+        // sonst ginge ein am Ordner zugewiesenes Login (z. B. RADIUS/AD) nie mit. Ohne Vault darüber bleibt „leer“ gültig.
+        (string Value, TreeNode Node)? empty = null;
         for (TreeNode? n = node; n is not null; n = n.Parent)
         {
             if (vault.Get(n.Settings.CredentialId) is { } credential)
                 return (fromVault(credential), credential, n);
             if (inline(n.Settings) is { } value)
-                return (value, null, n);
+            {
+                if (value.Length > 0) return (value, null, n);
+                empty ??= (value, n);
+            }
         }
-        return (null, null, null);
+        return empty is { } e ? (e.Value, null, e.Node) : (null, null, null);
     }
 }

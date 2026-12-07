@@ -105,7 +105,7 @@ public sealed partial class SessionTabViewModel : ObservableObject
     [ObservableProperty] private bool _isMultiExecutionTarget = true;
 
     public bool IsTerminal => Protocol is ProtocolKind.Ssh1 or ProtocolKind.Ssh2 or ProtocolKind.Telnet
-        or ProtocolKind.Rlogin or ProtocolKind.Raw;
+        or ProtocolKind.Rlogin or ProtocolKind.Raw or ProtocolKind.Serial;
 
     /// <summary>SSH-Engine (Phase 4a); bei anderen Protokollen null.</summary>
     [ObservableProperty] private TerminalSessionViewModel? _terminal;

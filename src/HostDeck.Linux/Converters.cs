@@ -56,6 +56,7 @@ public sealed class TreeIconConverter : IMultiValueConverter
         ProtocolKind.Vnc => "🖵",
         ProtocolKind.Http or ProtocolKind.Https => "🌐",
         ProtocolKind.Telnet or ProtocolKind.Raw => "⌨",
+        ProtocolKind.Serial => "🔌",
         _ => "›_",
     };
 }

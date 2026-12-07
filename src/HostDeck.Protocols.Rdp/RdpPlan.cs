@@ -184,8 +184,8 @@ public static class RdpPlanBuilder
         {
             Server = host,
             Port = port,
-            UserName = credentials.Username,
-            Domain = credentials.Domain,
+            UserName = SplitUser(credentials.Username, credentials.Domain).User,
+            Domain = SplitUser(credentials.Username, credentials.Domain).Domain,
             Password = hasPassword ? credentials.Password : null,
             ResolutionMode = mode,
             FixedWidth = mode == RdpResolutionMode.Fixed ? rdp.DesktopWidth : null,
@@ -205,6 +205,19 @@ public static class RdpPlanBuilder
                 WarnAboutClipboardRedirection: false),
             RedirectDriveLetters = drives == RdpDiskDrives.Custom ? ParseDriveLetters(rdp.RedirectDiskDrivesCustom) : [],
         };
+    }
+
+    /// <summary>
+    /// „DOMÄNE\benutzer“ im Benutzerfeld in Domäne und Benutzer zerlegen; bei „benutzer@domäne“ (UPN) keine Domäne
+    /// zusätzlich setzen. Sonst wird daraus z. B. „CORP\CORP\user“ und die Anmeldung schlägt fehl.
+    /// </summary>
+    internal static (string User, string Domain) SplitUser(string user, string domain)
+    {
+        user = user.Trim();
+        var slash = user.IndexOf('\\');
+        if (slash > 0) return (user[(slash + 1)..], user[..slash]);
+        if (user.Contains('@')) return (user, "");
+        return (user, domain.Trim());
     }
 
     public static RdpPlan Build(ConnectionNode connection, CredentialVault vault, int dpiScalePercent = 100) =>

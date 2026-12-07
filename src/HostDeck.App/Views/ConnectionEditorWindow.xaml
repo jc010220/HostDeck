@@ -34,11 +34,18 @@
             <TabItem Header="General">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="8,4,8,8">
+                        <StackPanel Visibility="{Binding ShowNameAndHost, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Style="{StaticResource Label}" Text="Name" />
                         <TextBox x:Name="NameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
-                        <StackPanel Visibility="{Binding IsConnection, Converter={StaticResource BoolToVisibility}}">
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowNetworkHost, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Style="{StaticResource Label}" Text="Hostname / IP address" />
                             <TextBox Text="{Binding Hostname, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource MonoFont}" />
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding ShowSerialPort, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Label}" Text="COM port (e.g. COM3 – see Device Manager → Ports)" />
+                            <ComboBox IsEditable="True" ItemsSource="{Binding SerialPorts}" Text="{Binding Hostname, UpdateSourceTrigger=PropertyChanged}"
+                                      FontFamily="{StaticResource MonoFont}" />
                         </StackPanel>
                         <Grid Visibility="{Binding IsConnection, Converter={StaticResource BoolToVisibility}}">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="16" /><ColumnDefinition Width="160" /></Grid.ColumnDefinitions>
@@ -46,10 +53,41 @@
                                 <TextBlock Style="{StaticResource Label}" Text="Protocol" />
                                 <ComboBox ItemsSource="{Binding ProtocolOptions}" SelectedItem="{Binding Protocol}" />
                             </StackPanel>
-                            <StackPanel Grid.Column="2">
+                            <StackPanel Grid.Column="2" Visibility="{Binding ShowPort, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Style="{StaticResource Label}" Text="Port" />
                                 <ui:TextBox Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding PortPlaceholder}" />
                             </StackPanel>
+                        </Grid>
+                        <Grid Visibility="{Binding IsSerial, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /><ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Label}" Text="Speed (baud)" />
+                                <ComboBox IsEditable="True" ItemsSource="{Binding BaudRates}" Text="{Binding BaudRate, UpdateSourceTrigger=PropertyChanged}"
+                                          ToolTip="{Binding BaudRatePlaceholder}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Style="{StaticResource Label}" Text="Data bits" />
+                                <ComboBox ItemsSource="{Binding DataBitsOptions}" SelectedItem="{Binding DataBits}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Style="{StaticResource Label}" Text="Parity" />
+                                <ComboBox ItemsSource="{Binding ParityOptions}" SelectedItem="{Binding Parity}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="6">
+                                <TextBlock Style="{StaticResource Label}" Text="Stop bits" />
+                                <ComboBox ItemsSource="{Binding StopBitsOptions}" SelectedItem="{Binding StopBits}" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.ColumnSpan="3">
+                                <TextBlock Style="{StaticResource Label}" Text="Flow control" />
+                                <ComboBox ItemsSource="{Binding FlowControlOptions}" SelectedItem="{Binding FlowControl}" />
+                            </StackPanel>
+                            <TextBlock Grid.Row="1" Grid.Column="4" Grid.ColumnSpan="3" VerticalAlignment="Bottom" Margin="0,0,0,6" TextWrapping="Wrap" FontSize="11"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="Most network devices: 9600 8N1, no flow control. Empty speed = inherited (9600)." />
                         </Grid>
                         <TextBlock Style="{StaticResource Label}" Text="Description" />
                         <ui:TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding DescriptionPlaceholder}" />

@@ -14,7 +14,7 @@ public partial class ConnectionEditorWindow : ModalWindow
         _vm = vm;
         DataContext = vm;
         InitializeComponent();
-        Opened += (_, _) => { NameBox.Focus(); NameBox.SelectAll(); };
+        Opened += (_, _) => { if (!vm.IsBulk) { NameBox.Focus(); NameBox.SelectAll(); } };
     }
 
     private void OnSave(object? sender, RoutedEventArgs e)

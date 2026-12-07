@@ -116,6 +116,12 @@ public sealed class LinuxDialogService : IDialogService
         return dialog.ShowModal(Owner) == true ? dialog.Value : null;
     }
 
+    public int? Choose(string title, string message, IReadOnlyList<string> options, int selected = 0)
+    {
+        var dialog = new ChoiceDialog(title, message, options, selected);
+        return dialog.ShowModal(Owner) == true && dialog.SelectedIndex >= 0 ? dialog.SelectedIndex : null;
+    }
+
     public bool EditConnection(ConnectionEditorViewModel editor) => new ConnectionEditorWindow(editor).ShowModal(Owner) == true;
     public bool EditSettings(SettingsViewModel settings) => new SettingsWindow(settings).ShowModal(Owner) == true;
     public void ManageVault(CredentialVaultViewModel vault) => new VaultWindow(vault).ShowModal(Owner);

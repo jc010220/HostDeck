@@ -12,6 +12,9 @@ namespace HostDeck.App.Services;
 /// Strg+Umschalt+K (Schnellsuche), Strg+Umschalt+W (Tab schließen), Strg+Alt+L (Sperren), Strg+Alt+→ (nächster Bereich).
 /// Dazu wie bei VMware: linke Strg + linke Alt drücken und loslassen (ohne andere Taste) ⇒ Tastatur aus der Sitzung lösen.
 /// AltGr (intern Strg + rechte Alt) löst dabei nie aus.
+/// <para>RDP: Die Windows-RDP-Komponente setzt beim Fokus einen eigenen Low-Level-Tastatur-Hook, der vor älteren Hooks
+/// läuft und Tasten nicht weiterreicht – dann sah HostDeck weder Strg+Alt noch die angemeldeten Kürzel. Darum setzt sich
+/// HostDecks Hook regelmäßig neu an die Spitze (<see cref="Reassert"/>) und erkennt die Kürzel dort auch selbst.</para>
 /// </summary>
 internal sealed class SessionHotkeys : IDisposable
 {
@@ -30,6 +33,10 @@ internal sealed class SessionHotkeys : IDisposable
     private readonly Action<string> _handler;
     private readonly HwndSource? _source;
     private bool _registered;
+    private readonly System.Windows.Threading.DispatcherTimer _reassertTimer;
+    private static SessionHotkeys? _current;
+    private readonly HashSet<int> _firedKeys = [];
+    private readonly HashSet<int> _modifiers = [];   // gedrückte Strg/Alt/Umschalt/Win-Tasten (links/rechts getrennt) // Kürzel per Hook ausgelöst ⇒ Tastenwiederholung ignorieren bis Loslassen
 
     public SessionHotkeys(Window owner, Action<string> handler)
     {
@@ -39,7 +46,24 @@ internal sealed class SessionHotkeys : IDisposable
         _source?.AddHook(Hook);
         Application.Current.Activated += OnActivated;
         Application.Current.Deactivated += OnDeactivated;
+        _current = this;
+        _reassertTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _reassertTimer.Tick += (_, _) => Reassert();
         if (Application.Current.Windows.OfType<Window>().Any(w => w.IsActive)) Register();
+    }
+
+    /// <summary>
+    /// HostDecks Hook wieder als ersten in die Kette setzen (z. B. nachdem eine RDP-Sitzung den Fokus bekam und ihren
+    /// eigenen Hook gesetzt hat). Erst den neuen setzen, dann den alten entfernen – so geht kein Tastendruck verloren.
+    /// </summary>
+    public static void Reassert()
+    {
+        if (_current is not { _registered: true } self) return;
+        var old = self._hook;
+        var fresh = SetWindowsHookEx(WhKeyboardLl, self._proc!, GetModuleHandle(null), 0);
+        if (fresh == IntPtr.Zero) return;
+        self._hook = fresh;
+        if (old != IntPtr.Zero) UnhookWindowsHookEx(old);
     }
 
     /// <summary>
@@ -68,6 +92,7 @@ internal sealed class SessionHotkeys : IDisposable
         if (_registered) return;
         _registered = true;
         InstallReleaseHook();
+        _reassertTimer.Start();
         foreach (var k in Keys)
             if (!RegisterHotKey(_hwnd, k.Id, k.Mods | ModNoRepeat, k.Key))
                 Log.Info($"Hotkey {k.Action} could not be registered (used by another program).");
@@ -77,6 +102,7 @@ internal sealed class SessionHotkeys : IDisposable
     {
         if (!_registered) return;
         _registered = false;
+        _reassertTimer.Stop();
         RemoveReleaseHook();
         foreach (var k in Keys) UnregisterHotKey(_hwnd, k.Id);
     }
@@ -110,6 +136,8 @@ internal sealed class SessionHotkeys : IDisposable
         _proc = KeyboardProc;
         _hook = SetWindowsHookEx(WhKeyboardLl, _proc, GetModuleHandle(null), 0);
         _ctrl = _alt = _spoiled = false;
+        _modifiers.Clear();
+        _firedKeys.Clear();
     }
 
     private void RemoveReleaseHook()
@@ -129,6 +157,27 @@ internal sealed class SessionHotkeys : IDisposable
             var msg = wParam.ToInt32();
             var down = msg is WmKeyDown or WmSysKeyDown;
             var up = msg is WmKeyUp or WmSysKeyUp;
+            if (up) _firedKeys.Remove(vk);
+            if (vk is >= 0xA0 and <= 0xA5 or 0x5B or 0x5C)
+            {
+                if (down) _modifiers.Add(vk);
+                else if (up) _modifiers.Remove(vk);
+            }
+
+            // Angemeldete Kürzel (Strg+Umschalt+K …) selbst erkennen: Eine RDP-Sitzung würde sie sonst verschlucken,
+            // bevor Windows sie als Hotkey meldet. Ausgeführt ⇒ Taste nicht weiterreichen (geht nicht an den Remote-PC).
+            if (down && KeyFor(vk) is { } hotkey)
+            {
+                if (_firedKeys.Contains(vk)) return 1; // gedrückt gehalten
+                if (MayAct())
+                {
+                    _firedKeys.Add(vk);
+                    _spoiled = true;
+                    Application.Current?.Dispatcher.BeginInvoke(() => { if (MayAct()) _handler(hotkey); });
+                    return 1;
+                }
+            }
+
             if (vk == VkLControl || vk == VkLMenu)
             {
                 if (down)
@@ -158,6 +207,23 @@ internal sealed class SessionHotkeys : IDisposable
         return CallNextHookEx(_hook, code, wParam, lParam);
     }
 
+    /// <summary>
+    /// Kürzel zur gerade gedrückten Taste – nur mit exakt den passenden Strg/Alt/Umschalt-Tasten. Die Zusatztasten
+    /// verfolgt der Hook selbst: Hat die RDP-Sitzung sie verschluckt, meldet Windows sie sonst als „nicht gedrückt“.
+    /// </summary>
+    private string? KeyFor(int vk)
+    {
+        if (_modifiers.Contains(0x5B) || _modifiers.Contains(0x5C)) return null; // Windows-Taste
+        if (_modifiers.Contains(0xA5)) return null;                               // rechte Alt = AltGr (Zeichen, nie Kürzel)
+        uint mods = 0;
+        if (_modifiers.Contains(0xA2) || _modifiers.Contains(0xA3)) mods |= ModControl;
+        if (_modifiers.Contains(0xA4)) mods |= ModAlt;
+        if (_modifiers.Contains(0xA0) || _modifiers.Contains(0xA1)) mods |= ModShift;
+        foreach (var k in Keys)
+            if (k.Key == (uint)vk && k.Mods == mods) return k.Action;
+        return null;
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelProc proc, IntPtr module, uint threadId);
 
@@ -173,6 +239,7 @@ internal sealed class SessionHotkeys : IDisposable
     public void Dispose()
     {
         Unregister();
+        if (_current == this) _current = null;
         _source?.RemoveHook(Hook);
         Application.Current.Activated -= OnActivated;
         Application.Current.Deactivated -= OnDeactivated;

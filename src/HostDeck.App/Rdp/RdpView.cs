@@ -48,7 +48,12 @@ public sealed class RdpView : Grid
         lock (Instances) Instances.Add(new WeakReference<RdpView>(this));
         _formsHost.Child = _panel;
         // Klick in die RDP-Sitzung ⇒ Bereich aktivieren (WPF bekommt Klicks im ActiveX-Fenster nicht mit)
-        _panel.Enter += (_, _) => { if (_vm is { } vm) Views.TerminalView.TabActivated?.Invoke(vm.Tab); };
+        _panel.Enter += (_, _) =>
+        {
+            if (_vm is { } vm) Views.TerminalView.TabActivated?.Invoke(vm.Tab);
+            // Die RDP-Komponente setzt beim Fokus ihren eigenen Tastatur-Hook ⇒ HostDecks Hook (Strg+Alt, Kürzel) wieder davor
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, Services.SessionHotkeys.Reassert);
+        };
         var connectButton = new Wpf.Ui.Controls.Button { Content = "Connect", Appearance = Wpf.Ui.Controls.ControlAppearance.Primary, HorizontalAlignment = HorizontalAlignment.Center };
         connectButton.Click += (_, _) => Connect();
         _statusPanel = new Border
@@ -116,6 +121,11 @@ public sealed class RdpView : Grid
         try
         {
             _plan = _vm.CreatePlan(DpiPercent);
+            // Fehlersuche bei „Anmeldung fehlgeschlagen“: woher das Login kommt – nie das Passwort selbst
+            var credentials = _vm.Tab.Credentials;
+            HostDeck.Desktop.Log.Info($"RDP connect {_plan.Server}:{_plan.Port} as " +
+                (_plan.Domain.Length > 0 ? $"{_plan.Domain}\\" : "") + $"{_plan.UserName}, password: " +
+                (_plan.Password is null ? "none (Windows asks)" : credentials.VaultEntry is { } v ? $"vault entry '{v.Name}'" : "stored in the entry"));
         }
         catch (RdpPlanException ex)
         {

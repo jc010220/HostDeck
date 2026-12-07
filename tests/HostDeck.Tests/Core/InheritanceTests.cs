@@ -90,6 +90,21 @@ public class InheritanceTests
     }
 
     [Fact]
+    public void Empty_imported_fields_do_not_hide_a_vault_login()
+    {
+        var tree = new ConnectionTree();
+        var cred = tree.Vault.Add(new Credential { Name = "AD", Username = "me", Domain = "CORP", Password = "pw" });
+        var folder = tree.Root.Add(new FolderNode("Servers"));
+        folder.Settings.CredentialId = cred.Id;
+        var srv = folder.Add(new ConnectionNode("srv") { Settings = { Username = "", Domain = "", Password = "" } }); // wie aus mRemoteNG
+        var r = CredentialResolver.Resolve(srv, tree.Vault);
+        Assert.Equal(("me", "CORP", "pw"), (r.Username, r.Domain, r.Password));
+
+        var alone = tree.Root.Add(new ConnectionNode("alone") { Settings = { Password = "" } });   // ohne Vault: „leer“ bleibt leer
+        Assert.Equal("", CredentialResolver.Resolve(alone, tree.Vault).Password);
+    }
+
+    [Fact]
     public void Dangling_credential_reference_is_ignored()
     {
         var tree = new ConnectionTree();

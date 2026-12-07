@@ -76,7 +76,7 @@ public sealed partial class MainViewModel : ObservableObject
             StatusText = $"Session ended: {t.Connection.Name}";
         };
         if (!transient) RememberRecent(connection.Id);
-        if (tab.Protocol is ProtocolKind.Ssh2 or ProtocolKind.Ssh1 or ProtocolKind.Telnet or ProtocolKind.Raw)
+        if (tab.Protocol is ProtocolKind.Ssh2 or ProtocolKind.Ssh1 or ProtocolKind.Telnet or ProtocolKind.Raw or ProtocolKind.Serial)
         {
             tab.Terminal = new TerminalSessionViewModel(tab, _store, _dialogs, Settings, RouteTerminalInput);
             _ = tab.Terminal.ConnectAsync();
@@ -111,6 +111,35 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var transient = tab.IsTransient && tab.Connection.Parent is null;
         return CreateTab(tab.Connection, transient ? new CredentialVault() : SessionTree.Tree.Vault, transient);
+    }
+
+    /// <summary>
+    /// Login aus dem Vault für alle markierten Einträge auf einmal setzen (Strg/Umschalt+Klick im Baum). Persönlich –
+    /// auch in Bibliotheken bleibt die Zuweisung lokal und geht nie in die gemeinsame Datei.
+    /// </summary>
+    [RelayCommand]
+    private void AssignLoginToSelection()
+    {
+        var items = SessionTree.MultiSelection;
+        if (items.Count == 0 && SessionTree.SelectedItem is { } single) items = [single];
+        if (items.Count == 0) return;
+        var vault = SessionTree.Tree.Vault.Items.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var options = new List<string> { "(none – inherit from folder or ask when connecting)" };
+        options.AddRange(vault.Select(c => $"{c.Name}  ({c.DisplayUser})"));
+        var current = items.Select(i => i.Node.Settings.CredentialId).Distinct().ToList();
+        var preselect = current is [{ } id] ? vault.FindIndex(c => c.Id == id) + 1 : 0;
+        if (_dialogs.Choose("Assign login", $"Login for {items.Count} selected entr{(items.Count == 1 ? "y" : "ies")}:", options, Math.Max(preselect, 0)) is not { } choice)
+            return;
+        Guid? credential = choice == 0 ? null : vault[choice - 1].Id;
+        foreach (var item in items)
+        {
+            item.Node.Settings.CredentialId = credential;
+            item.RefreshDisplay();
+        }
+        Persist();
+        StatusText = credential is null
+            ? $"Login removed from {items.Count} entr{(items.Count == 1 ? "y" : "ies")}"
+            : $"Login “{vault[choice - 1].Name}” assigned to {items.Count} entr{(items.Count == 1 ? "y" : "ies")}";
     }
 
     /// <summary>Bereich (und Fenster) einer angeklickten Sitzung aktivieren – für den blauen Rahmen und Tastenkürzel.</summary>
@@ -690,7 +719,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
 
         if (existing is not null && QuickConnectProtocol.Value is { } chosen
-            && (Core.Inheritance.SettingsResolver.Resolve(existing).Protocol ?? ProtocolKind.Rdp) != chosen
+            && !SameProtocol(Core.Inheritance.SettingsResolver.Resolve(existing).Protocol ?? ProtocolKind.Rdp, chosen)
             && !string.IsNullOrWhiteSpace(existing.Hostname))
         {
             var user = Core.Inheritance.SettingsResolver.Resolve(existing).Username;
@@ -722,7 +751,9 @@ public sealed partial class MainViewModel : ObservableObject
         else if (QuickConnectParser.TryParse(text, QuickConnectProtocol.Value ?? Settings.QuickConnectDefaultProtocol, out var target, inferFromPort: QuickConnectProtocol.Value is null))
         {
             Workspace.Open(CreateTab(target!.ToConnection(), new CredentialVault(), transient: true));
-            StatusText = $"Quick connect: {target.Protocol.DisplayName()} → {target.Host}:{target.EffectivePort}";
+            StatusText = target.Protocol == ProtocolKind.Serial
+                ? $"Quick connect: serial console {target.Host} ({target.BaudRate ?? 9600} baud)"
+                : $"Quick connect: {target.Protocol.DisplayName()} → {target.Host}:{target.EffectivePort}";
             text = target.HistoryText; // nur geprüfte Felder speichern
         }
         else
@@ -734,6 +765,10 @@ public sealed partial class MainViewModel : ObservableObject
         RememberQuickConnect(text);
         QuickConnectText = "";
     }
+
+    /// <summary>SSH1-Einträge aus mRemoteNG verbinden ohnehin per SSH (2) ⇒ für die Schnellverbindung dasselbe Protokoll.</summary>
+    private static bool SameProtocol(ProtocolKind a, ProtocolKind b) =>
+        a == b || (a is ProtocolKind.Ssh1 or ProtocolKind.Ssh2 && b is ProtocolKind.Ssh1 or ProtocolKind.Ssh2);
 
     /// <summary>Auswahl neben dem Quick-Connect-Feld: „Auto“ (Standard bzw. am Port erkannt) oder ein festes Protokoll.</summary>
     public IReadOnlyList<QuickConnectProtocolOption> QuickConnectProtocols { get; } =
@@ -844,7 +879,50 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Eigenschaften bearbeiten (F4 / Doppelklick mit Alt / Kontextmenü).</summary>
     [RelayCommand]
-    private void EditItem(TreeItemViewModel? item) => Edit(item);
+    private void EditItem(TreeItemViewModel? item)
+    {
+        // Mehrfachauswahl (Strg/Umschalt+Klick) ⇒ alle markierten Verbindungen gleichzeitig bearbeiten
+        if (SessionTree.MultiSelection is { Count: > 1 } selection && (item is null || selection.Contains(item)))
+        {
+            EditMany(selection);
+            return;
+        }
+        Edit(item);
+    }
+
+    /// <summary>
+    /// Eigenschaften mehrerer Verbindungen auf einmal: Der Dialog zeigt die Werte der ersten, übernommen werden nur die
+    /// geänderten Felder – z. B. „Protokoll/Port“, „alle auf geerbt“, Login, RDP-Optionen. Name und Adresse bleiben je Eintrag.
+    /// </summary>
+    private void EditMany(IReadOnlyList<TreeItemViewModel> selection)
+    {
+        var items = selection.Where(i => i.Node is ConnectionNode && !IsReadOnlyTeamNode(i.Node)).ToList();
+        var skipped = selection.Count - items.Count;
+        if (items.Count == 0)
+        {
+            BlockReadOnlyTeam(selection.Any(i => IsReadOnlyTeamNode(i.Node)));
+            return;
+        }
+        var targetsBefore = items.ToDictionary(i => i, i => TeamTargetsOf(i.Node));
+        var first = items[0];
+        var editor = new ConnectionEditorViewModel(first.Node, SessionTree.Tree.Vault) { BulkCount = items.Count };
+        if (!_dialogs.EditConnection(editor)) return; // übernimmt die Änderungen bereits beim ersten Eintrag
+        foreach (var item in items.Skip(1))
+        {
+            var target = new ConnectionEditorViewModel(item.Node, SessionTree.Tree.Vault);
+            editor.CopyChangesTo(target);
+            if (target.Apply() is { } error) { StatusText = $"{item.Name}: {error}"; continue; }
+        }
+        foreach (var item in items)
+        {
+            item.RefreshDisplay();
+            TrustEditedTeamTargets(item.Node, targetsBefore[item]);
+        }
+        SessionTree.ApplyFilter();
+        Persist();
+        Reachability?.Invalidate();
+        StatusText = $"{items.Count} connections changed" + (skipped > 0 ? $" ({skipped} folder(s)/read-only entries skipped)" : "");
+    }
 
     private bool Edit(TreeItemViewModel? item)
     {

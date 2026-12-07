@@ -7,6 +7,12 @@ public static class DesktopIntegration
 {
     public static void OpenFolder(string folder) => XdgOpen(folder);
 
+    /// <summary>Eigene Datei (z. B. Sitzungsprotokoll) mit der Standardanwendung öffnen – nur vorhandene, absolute Pfade.</summary>
+    public static void OpenFile(string path)
+    {
+        if (Path.IsPathFullyQualified(path) && File.Exists(path)) XdgOpen(path);
+    }
+
     /// <summary>Nur http/https – nie file:, javascript: oder fremde Schemata aus Terminal-/Server-Texten.</summary>
     public static bool OpenUrl(string? url)
     {

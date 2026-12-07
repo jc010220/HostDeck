@@ -73,6 +73,13 @@
                     <CheckBox Content="Ctrl+V pastes in the terminal" IsChecked="{Binding CtrlVPaste}"
                               ToolTip.Tip="Off: Ctrl+V goes to the server like in Linux terminals (bash: insert next key literally, nano: page down, vim: block selection). Ctrl+Shift+V and Shift+Insert always paste." />
                     <CheckBox Content="Right-click in the terminal opens a menu (otherwise it pastes directly)" IsChecked="{Binding RightClickMenu}" />
+                    <CheckBox Content="Log terminal sessions to text files (SSH, Telnet, serial)" IsChecked="{Binding SessionLogging}"
+                              ToolTip.Tip="Like PuTTY session logging: one file per tab with everything the device shows (colors removed). Applies to tabs opened after saving. Logs can contain sensitive output (configurations, keys) – files are readable only by you." />
+                    <DockPanel Margin="26,0,0,0" IsVisible="{Binding SessionLogging}">
+                        <Button DockPanel.Dock="Right" Content="Open folder" Margin="6,0,0,0" Click="OnOpenSessionLogFolder" />
+                        <Button DockPanel.Dock="Right" Content="Browse …" Margin="8,0,0,0" Click="OnBrowseSessionLogFolder" />
+                        <TextBox Text="{Binding SessionLogFolder}" PlaceholderText="{Binding SessionLogFolderHint}" />
+                    </DockPanel>
                     <Grid ColumnDefinitions="220,*" Margin="0,8,0,0">
                         <TextBlock Text="mRemoteNG import: credentials" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <ComboBox Grid.Column="1" ItemsSource="{Binding ExtractionModes}" SelectedItem="{Binding CredentialExtraction}" HorizontalAlignment="Stretch">

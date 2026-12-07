@@ -58,6 +58,25 @@ public partial class SettingsWindow : ModalWindow
         if (new LinuxDialogService().PickFolder("Folder for automatic backups") is { } folder) Vm.BackupFolder = folder;
     }
 
+    private void OnBrowseSessionLogFolder(object? sender, RoutedEventArgs e)
+    {
+        if (new LinuxDialogService().PickFolder("Folder for session logs") is { } folder) Vm.SessionLogFolder = folder;
+    }
+
+    private void OnOpenSessionLogFolder(object? sender, RoutedEventArgs e)
+    {
+        var folder = Vm.EffectiveSessionLogFolder;
+        try
+        {
+            HostDeck.Core.Platform.AppPaths.EnsurePrivateDirectory(folder);
+            DesktopIntegration.OpenFolder(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            new MessageDialog("Session logs", ex.Message, isError: true).ShowModal(this);
+        }
+    }
+
     private void OnOpenBackupFolder(object? sender, RoutedEventArgs e)
     {
         if (Vm.Backups?.Folder is not { } folder) return;

@@ -43,6 +43,9 @@ internal sealed class FieldMap
 
     /// <summary>Weitere Attributnamen, die dieses Mapping "verbraucht" (landen nicht in Extensions).</summary>
     public IReadOnlyList<string> AlsoConsumes { get; init; } = [];
+
+    /// <summary>HostDeck-eigenes Attribut: nur schreiben, wenn es einen Wert hat (mRemoteNG ignoriert es).</summary>
+    public bool Optional { get; init; }
 }
 
 internal static partial class FieldMaps
@@ -80,7 +83,15 @@ internal static partial class FieldMaps
                 if (ProtocolNames.TryGetValue(v, out var p)) s.Protocol = p;
                 else ctx.Warn($"Unknown protocol '{v}' – the inherited/default protocol applies.");
             },
-            write: (s, _) => s.Protocol is { } p ? ProtocolNames.First(kv => kv.Value == p).Key : null),
+            // Seriell kennt mRemoteNG nicht ⇒ dort als RAW (scheitert harmlos); HostDeck liest „HostDeckSerial“ zurück
+            write: (s, _) => s.Protocol is { } p ? (p == ProtocolKind.Serial ? "RAW" : ProtocolNames.First(kv => kv.Value == p).Key) : null),
+        new FieldMap
+        {
+            Attribute = SerialAttribute,
+            Optional = true,
+            Read = ReadSerial,
+            Write = (s, _) => s.Protocol == ProtocolKind.Serial ? WriteSerial(s.Serial) : null,
+        },
         Custom("Port", "InheritPort",
             read: (s, v, ctx) =>
             {
@@ -191,6 +202,39 @@ internal static partial class FieldMaps
         };
 
     // ---- Spezialfälle -----------------------------------------------------------------------------
+
+    /// <summary>Serielle Verbindung (nur HostDeck): „baud=9600;data=8;parity=None;stop=One;flow=None“.</summary>
+    public const string SerialAttribute = "HostDeckSerial";
+
+    private static string WriteSerial(SerialSettings s)
+    {
+        var d = ConnectionSettings.Defaults.Serial;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"baud={s.BaudRate ?? d.BaudRate};data={s.DataBits ?? d.DataBits};parity={s.Parity ?? d.Parity};stop={s.StopBits ?? d.StopBits};flow={s.FlowControl ?? d.FlowControl}");
+    }
+
+    private static void ReadSerial(ConnectionSettings s, string v, MapContext ctx)
+    {
+        if (v.Length == 0) return;
+        s.Protocol = ProtocolKind.Serial;
+        foreach (var part in v.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var kv = part.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (kv.Length != 2) continue;
+            var ok = kv[0].ToLowerInvariant() switch
+            {
+                "baud" => int.TryParse(kv[1], NumberStyles.None, CultureInfo.InvariantCulture, out var b) && b is > 0 and <= 4_000_000 && Set(() => s.Serial.BaudRate = b),
+                "data" => int.TryParse(kv[1], NumberStyles.None, CultureInfo.InvariantCulture, out var d) && d is >= 5 and <= 8 && Set(() => s.Serial.DataBits = d),
+                "parity" => System.Enum.TryParse<SerialParity>(kv[1], true, out var p) && System.Enum.IsDefined(p) && Set(() => s.Serial.Parity = p),
+                "stop" => System.Enum.TryParse<SerialStopBits>(kv[1], true, out var st) && System.Enum.IsDefined(st) && Set(() => s.Serial.StopBits = st),
+                "flow" => System.Enum.TryParse<SerialFlowControl>(kv[1], true, out var f) && System.Enum.IsDefined(f) && Set(() => s.Serial.FlowControl = f),
+                _ => true,
+            };
+            if (!ok) ctx.Warn($"Invalid serial setting '{part}'.");
+        }
+
+        static bool Set(Action apply) { apply(); return true; }
+    }
 
     [GeneratedRegex(@"^Res(\d+)x(\d+)$", RegexOptions.IgnoreCase)]
     private static partial Regex FixedResolutionRegex();

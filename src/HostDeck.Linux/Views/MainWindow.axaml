@@ -30,6 +30,10 @@
             <Setter Property="MinHeight" Value="34" />
             <Setter Property="Padding" Value="8,0" />
         </Style>
+        <!-- Mehrfachauswahl (Strg/Umschalt+Klick) -->
+        <Style Selector="TreeView#SessionTreeView StackPanel.multi">
+            <Setter Property="Background" Value="#660078D4" />
+        </Style>
         <Style Selector="TreeViewItem" x:DataType="vm:TreeItemViewModel">
             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
             <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
@@ -135,6 +139,8 @@
                                       DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
                                 <TreeView.ContextMenu>
                                     <ContextMenu x:Name="TreeMenu" Opening="OnTreeContextMenuOpening">
+                                        <MenuItem x:Name="MenuAssignLogin" Header="Assign login to selected …" Command="{Binding AssignLoginToSelectionCommand}" FontWeight="SemiBold" />
+                                        <Separator x:Name="MenuSepMulti" />
                                         <MenuItem x:Name="MenuConnect" Header="Connect" InputGesture="Enter" Click="OnMenuOpen" FontWeight="SemiBold" />
                                         <MenuItem x:Name="MenuOpenAll" Header="Open all in split view (up to 4)" Click="OnMenuOpenTiled" FontWeight="SemiBold" />
                                         <Separator x:Name="MenuSepOpen" />
@@ -155,7 +161,7 @@
                                 </TreeView.ContextMenu>
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="vm:TreeItemViewModel" ItemsSource="{Binding Children}">
-                                        <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent" Classes.multi="{Binding IsMultiSelected}">
                                             <TextBlock Width="22" TextAlignment="Center" VerticalAlignment="Center">
                                                 <TextBlock.Text>
                                                     <MultiBinding Converter="{x:Static l:TreeIconConverter.Instance}">

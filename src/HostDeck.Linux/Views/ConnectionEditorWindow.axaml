@@ -33,21 +33,54 @@
             <TabItem Header="General">
                 <ScrollViewer>
                     <StackPanel Margin="8,4,8,8">
-                        <TextBlock Classes="label" Text="Name" />
-                        <TextBox x:Name="NameBox" Text="{Binding Name}" />
-                        <StackPanel IsVisible="{Binding IsConnection}">
+                        <StackPanel IsVisible="{Binding ShowNameAndHost}">
+                            <TextBlock Classes="label" Text="Name" />
+                            <TextBox x:Name="NameBox" Text="{Binding Name}" />
+                        </StackPanel>
+                        <StackPanel IsVisible="{Binding ShowNetworkHost}">
                             <TextBlock Classes="label" Text="Hostname / IP address" />
                             <TextBox Text="{Binding Hostname}" FontFamily="monospace" />
+                        </StackPanel>
+                        <StackPanel IsVisible="{Binding ShowSerialPort}">
+                            <TextBlock Classes="label" Text="Serial port (e.g. /dev/ttyUSB0 – USB console cable)" />
+                            <ComboBox IsEditable="True" ItemsSource="{Binding SerialPorts}" Text="{Binding Hostname}"
+                                      FontFamily="monospace" HorizontalAlignment="Stretch" />
                         </StackPanel>
                         <Grid IsVisible="{Binding IsConnection}" ColumnDefinitions="*,16,160">
                             <StackPanel>
                                 <TextBlock Classes="label" Text="Protocol" />
                                 <ComboBox ItemsSource="{Binding ProtocolOptions}" SelectedItem="{Binding Protocol}" HorizontalAlignment="Stretch" />
                             </StackPanel>
-                            <StackPanel Grid.Column="2">
+                            <StackPanel Grid.Column="2" IsVisible="{Binding ShowPort}">
                                 <TextBlock Classes="label" Text="Port" />
                                 <TextBox Text="{Binding Port}" PlaceholderText="{Binding PortPlaceholder}" />
                             </StackPanel>
+                        </Grid>
+                        <Grid IsVisible="{Binding IsSerial}" ColumnDefinitions="*,12,*,12,*,12,*" RowDefinitions="Auto,Auto">
+                            <StackPanel>
+                                <TextBlock Classes="label" Text="Speed (baud)" />
+                                <ComboBox IsEditable="True" ItemsSource="{Binding BaudRates}" Text="{Binding BaudRate}"
+                                          ToolTip.Tip="{Binding BaudRatePlaceholder}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Classes="label" Text="Data bits" />
+                                <ComboBox ItemsSource="{Binding DataBitsOptions}" SelectedItem="{Binding DataBits}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Classes="label" Text="Parity" />
+                                <ComboBox ItemsSource="{Binding ParityOptions}" SelectedItem="{Binding Parity}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="6">
+                                <TextBlock Classes="label" Text="Stop bits" />
+                                <ComboBox ItemsSource="{Binding StopBitsOptions}" SelectedItem="{Binding StopBits}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.ColumnSpan="3">
+                                <TextBlock Classes="label" Text="Flow control" />
+                                <ComboBox ItemsSource="{Binding FlowControlOptions}" SelectedItem="{Binding FlowControl}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <TextBlock Grid.Row="1" Grid.Column="4" Grid.ColumnSpan="3" VerticalAlignment="Bottom" Margin="0,0,0,6" TextWrapping="Wrap"
+                                       FontSize="11" Opacity="0.6"
+                                       Text="Most network devices: 9600 8N1, no flow control. Empty speed = inherited (9600)." />
                         </Grid>
                         <TextBlock Classes="label" Text="Description" />
                         <TextBox Text="{Binding Description}" PlaceholderText="{Binding DescriptionPlaceholder}" />

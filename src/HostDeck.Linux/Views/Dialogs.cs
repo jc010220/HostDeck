@@ -312,12 +312,42 @@ public sealed class PasteConfirmDialog : DialogWindow
         Body.Children.Add(_editor);
         if (canSkip) Body.Children.Add(_dontAsk);
         AddButton("Paste", () => Close(true), accent: true);
-        AddButton("Cancel", () => Close(false), isCancel: true);
-        Opened += (_, _) => { _editor.Focus(); _editor.CaretIndex = 0; };
+        var cancel = AddButton("Cancel", () => Close(false), isCancel: true);
+        // Fokus auf „Cancel“: Y/N wirken sofort; zum Bearbeiten ins Textfeld klicken (wie unter Windows)
+        Opened += (_, _) => { _editor.CaretIndex = 0; cancel.Focus(); };
+        AddHandler(KeyDownEvent, OnPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>Y = einfügen, N = abbrechen (außerhalb des Textfelds); Strg+Enter = einfügen (überall).</summary>
+    private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Control) { Close(true); e.Handled = true; return; }
+        if (_editor.IsKeyboardFocusWithin || e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key == Key.Y) { Close(true); e.Handled = true; }
+        else if (e.Key == Key.N) { Close(false); e.Handled = true; }
     }
 
     public bool DontAskAgain => _dontAsk.IsChecked == true && _dontAsk.Parent is not null;
     public string EditedText => HostDeck.Presentation.Terminal.PastePolicy.FromDialog(_editor.Text ?? "");
+}
+
+/// <summary>Einfache Auswahl aus einer Liste (z. B. Login für mehrere markierte Einträge).</summary>
+public sealed class ChoiceDialog : DialogWindow
+{
+    private readonly ListBox _options;
+
+    public ChoiceDialog(string title, string message, IReadOnlyList<string> options, int selected) : base(title, 480)
+    {
+        Body.Children.Add(Text(message));
+        _options = new ListBox { ItemsSource = options, MaxHeight = 360, SelectedIndex = Math.Clamp(selected, 0, Math.Max(0, options.Count - 1)) };
+        _options.DoubleTapped += (_, _) => { if (_options.SelectedIndex >= 0) Close(true); };
+        Body.Children.Add(_options);
+        AddButton("OK", () => Close(true), isDefault: true, accent: true);
+        AddButton("Cancel", () => Close(false), isCancel: true);
+        Opened += (_, _) => _options.Focus();
+    }
+
+    public int SelectedIndex => _options.SelectedIndex;
 }
 
 /// <summary>Snippet anlegen/bearbeiten.</summary>

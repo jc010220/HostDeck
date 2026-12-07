@@ -21,7 +21,9 @@ public partial class PasteConfirmDialog : FluentWindow
         Editor.Text = text;
         // Sicherheitsrelevante Fälle lassen sich nicht abschalten
         DontAsk.Visibility = canSkip ? Visibility.Visible : Visibility.Collapsed;
-        Loaded += (_, _) => { Editor.Focus(); Editor.CaretIndex = 0; Editor.ScrollToHome(); };
+        // Fokus auf „Cancel“: Y/N wirken sofort; zum Bearbeiten ins Textfeld klicken
+        Loaded += (_, _) => { Editor.ScrollToHome(); CancelButton.Focus(); };
+        PreviewKeyDown += OnPreviewKeyDown;
     }
 
     public bool DontAskAgain => DontAsk.IsChecked == true;
@@ -30,4 +32,14 @@ public partial class PasteConfirmDialog : FluentWindow
     public string EditedText => Editor.Text.Replace("\r\n", "\n").Replace('\r', '\n');
 
     private void OnPaste(object sender, RoutedEventArgs e) => DialogResult = true;
+
+    /// <summary>Y = einfügen, N = abbrechen (außerhalb des Textfelds); Strg+Enter = einfügen (überall).</summary>
+    private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        var mods = System.Windows.Input.Keyboard.Modifiers;
+        if (e.Key == System.Windows.Input.Key.Enter && mods == System.Windows.Input.ModifierKeys.Control) { DialogResult = true; e.Handled = true; return; }
+        if (Editor.IsKeyboardFocusWithin || mods != System.Windows.Input.ModifierKeys.None) return;
+        if (e.Key == System.Windows.Input.Key.Y) { DialogResult = true; e.Handled = true; }
+        else if (e.Key == System.Windows.Input.Key.N) { DialogResult = false; e.Handled = true; }
+    }
 }

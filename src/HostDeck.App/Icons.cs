@@ -51,7 +51,7 @@ public static class Icons
     {
         Core.Model.ProtocolKind.Rdp or Core.Model.ProtocolKind.Ica => Desktop,
         Core.Model.ProtocolKind.Ssh1 or Core.Model.ProtocolKind.Ssh2 or Core.Model.ProtocolKind.Telnet
-            or Core.Model.ProtocolKind.Rlogin or Core.Model.ProtocolKind.Raw
+            or Core.Model.ProtocolKind.Rlogin or Core.Model.ProtocolKind.Raw or Core.Model.ProtocolKind.Serial
             or Core.Model.ProtocolKind.PowerShell or Core.Model.ProtocolKind.Wsl or Core.Model.ProtocolKind.Terminal => Console,
         Core.Model.ProtocolKind.Http or Core.Model.ProtocolKind.Https => Globe,
         Core.Model.ProtocolKind.Vnc or Core.Model.ProtocolKind.Ard or Core.Model.ProtocolKind.AnyDesk => Screen,

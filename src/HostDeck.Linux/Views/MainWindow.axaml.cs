@@ -272,6 +272,10 @@ public partial class MainWindow : Window
         var isConnection = item is { IsFolder: false };
         var isTeamRoot = item is { IsTeam: true };
         var isFolder = item is { IsFolder: true } && !isTeamRoot;
+        var multi = _vm.SessionTree.MultiSelection.Count;
+        MenuAssignLogin.Header = $"Assign login to {multi} selected …";
+        MenuAssignLogin.IsVisible = MenuSepMulti.IsVisible = multi > 1;
+        MenuProperties.Header = multi > 1 ? $"Properties of {multi} selected …" : "Properties …";
 
         MenuConnect.IsVisible = isConnection;
         MenuOpenAll.IsVisible = isFolder || isTeamRoot;
@@ -292,6 +296,7 @@ public partial class MainWindow : Window
 
     private void OnTreeKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _vm.SessionTree.MultiSelection.Count > 0) { _vm.SessionTree.ClearMultiSelection(); e.Handled = true; return; }
         var item = _vm.SessionTree.SelectedItem;
         if (item is null) return;
         switch (e.Key)
@@ -338,8 +343,23 @@ public partial class MainWindow : Window
 
     private void OnTreePointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(SessionTreeView).Properties.IsLeftButtonPressed) return;
-        _treeDragItem = ItemFromSource(e.Source);
+        var props = e.GetCurrentPoint(SessionTreeView).Properties;
+        var clicked = ItemFromSource(e.Source);
+        if (props.IsRightButtonPressed)
+        {
+            // Rechtsklick außerhalb der Mehrfachauswahl ⇒ diese aufheben (das Menü wirkt dann auf den einen Eintrag)
+            if (clicked is { IsMultiSelected: false } && _vm.SessionTree.MultiSelection.Count > 0) _vm.SessionTree.ClearMultiSelection();
+            return;
+        }
+        if (!props.IsLeftButtonPressed) return;
+        // Strg+Klick: einzelne Einträge hinzufügen/entfernen; Umschalt+Klick: Bereich; normaler Klick hebt die Mehrfachauswahl auf
+        if (clicked is not null && (e.Source as Visual)?.FindAncestorOfType<Avalonia.Controls.Primitives.ToggleButton>() is null)
+        {
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) { _vm.SessionTree.ToggleMultiSelect(clicked); e.Handled = true; return; }
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { _vm.SessionTree.SelectRange(clicked); e.Handled = true; return; }
+        }
+        if (_vm.SessionTree.MultiSelection.Count > 0) _vm.SessionTree.ClearMultiSelection();
+        _treeDragItem = clicked;
         _treeDragStart = e.GetPosition(SessionTreeView);
         _treePress = e;
     }

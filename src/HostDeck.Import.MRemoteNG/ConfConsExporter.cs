@@ -148,6 +148,7 @@ public sealed class ConfConsExporter(ConfConsExportOptions? options = null)
             else
                 value = map.Write(resolved, ctx) ?? "";
 
+            if (map.Optional && value.Length == 0) continue;
             element.SetAttributeValue(map.Attribute, value);
             if (map.InheritAttribute is not null)
                 element.SetAttributeValue(map.InheritAttribute, inherit ? "true" : "false");

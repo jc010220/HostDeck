@@ -229,6 +229,12 @@ public sealed class TerminalView : Panel, IDisposable
         Item("Reset terminal", null, () => { _emulator.FullReset(); _control.ScrollToBottom(); });
         menu.Items.Add(new Separator());
         Item("Reconnect", null, () => _tab.ReconnectCommand.Execute(null), !connected && _tab.State != SessionState.Connecting);
+        if (_terminal.IsSerial) Item("Send break", null, () => _ = _terminal.SendBreakAsync(), connected);
+        if (_terminal.LogPath is { } logPath)
+        {
+            Item("Open session log", null, () => Services.DesktopIntegration.OpenFile(logPath));
+            Item("Show session log folder", null, () => Services.DesktopIntegration.OpenFolder(Path.GetDirectoryName(logPath)!));
+        }
         Item("Duplicate session", null, () => _tab.RequestDuplicateCommand.Execute(null));
         Item("Duplicate in split view", "Ctrl+Shift+D", () => _tab.RequestDuplicateSplitCommand.Execute(null));
         Item("Open in new window", null, () => _tab.RequestDetachCommand.Execute(null));

@@ -1,14 +1,15 @@
 name: Release (Linux)
 
-# Baut die Linux-Pakete (.deb + AppImage mit Velopack-Updates) und hängt sie an ein BESTEHENDES GitHub-Release an
-# (das Windows-Release-Workflow legt es an). Bewusst nur manuell auslösbar, bis die Verknüpfung mit dem Tag-Trigger
-# mit dem Maintainer abgestimmt ist: GitHub → Actions → „Release (Linux)“ → „Run workflow“ (Version eingeben).
+# Linux-Release – unabhängig vom Windows-Release: eigenes GitHub-Release „HostDeck <Version> for Linux“ mit Tag
+# linux-v<Version> (.deb + AppImage mit Velopack-Updates, Kanal „linux“). Es wird nie als „Latest release“ markiert,
+# damit Download-Links und der Windows-Updater weiter auf das Windows-Release zeigen.
+# Auslösen: GitHub → Actions → „Release (Linux)“ → „Run workflow“ (Version eingeben).
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version (z. B. 1.2.0) – das Release v<Version> muss bereits existieren'
+        description: 'Version (z. B. 1.2.1) – der Tag linux-v<Version> wird beim Veröffentlichen angelegt'
         required: true
 
 permissions: {}
@@ -37,8 +38,9 @@ jobs:
           if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Ungültige Version '$INPUT_VERSION'"; exit 1; fi
           echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
 
+      # Nur die gemeinsamen Bibliotheken + Linux: die Windows-Oberfläche (HostDeck.App) wird hier nicht gebaut
       - name: Test
-        run: dotnet test --solution HostDeck.slnx -c Release
+        run: dotnet test --project tests/HostDeck.Tests -c Release
 
       - name: Publish (linux-x64, self-contained)
         run: dotnet publish src/HostDeck.Linux -c Release -r linux-x64 --self-contained -p:Version="$VERSION" -p:ContinuousIntegrationBuild=true -p:Deterministic=true -o publish
@@ -51,8 +53,13 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools   # mksquashfs für das AppImage
           dotnet tool install -g vpk --version 1.2.161
 
+      - name: Vorherige Linux-Version holen (für Delta-Updates)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: vpk download github --repoUrl "${{ github.server_url }}/${{ github.repository }}" --token "$GH_TOKEN" --channel linux -o releases || true
+
       - name: AppImage und Update-Pakete bauen
-        run: vpk pack -u HostDeck -v "$VERSION" -p publish -e hostdeck --packTitle HostDeck --packAuthors HostDeck -i packaging/linux/icons/hostdeck-256.png -o releases
+        run: vpk pack --channel linux -u HostDeck -v "$VERSION" -p publish -e hostdeck --packTitle HostDeck --packAuthors HostDeck -i packaging/linux/icons/hostdeck-256.png -o releases
 
       - name: Prüfsummen (SHA-256)
         working-directory: releases
@@ -69,11 +76,13 @@ jobs:
             releases/*-${{ env.VERSION }}-linux-full.nupkg
             releases/releases.linux.json
 
-      - name: An das Release anhängen
+      - name: Linux-Release veröffentlichen (eigenes Release, nie „Latest“)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="v$VERSION"
-          gh release view "$tag" > /dev/null   # bricht ab, wenn es das Release (noch) nicht gibt
-          vpk upload github --repoUrl "${{ github.server_url }}/${{ github.repository }}" --token "$GH_TOKEN" -o releases --tag "$tag" --merge
+          tag="linux-v$VERSION"
+          # Entwurf mit den Velopack-Paketen anlegen, .deb + Prüfsummen dazu, dann veröffentlichen ohne „Latest“-Markierung
+          vpk upload github --repoUrl "${{ github.server_url }}/${{ github.repository }}" --token "$GH_TOKEN" -o releases \
+            --channel linux --tag "$tag" --releaseName "HostDeck $VERSION for Linux" --targetCommitish "${{ github.sha }}"
           gh release upload "$tag" releases/*.deb releases/SHA256SUMS-linux.txt --clobber
+          gh release edit "$tag" --draft=false --latest=false

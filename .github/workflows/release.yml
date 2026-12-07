@@ -45,8 +45,9 @@ jobs:
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Ungültige Version '$v' (erwartet z. B. 1.0.1)" }
           echo "VERSION=$v" >> $env:GITHUB_ENV
 
+      # Nur die Windows-Seite: die Linux-Oberfläche (HostDeck.Linux) wird hier nicht gebaut – sie hat ihr eigenes Release
       - name: Test
-        run: dotnet test --solution HostDeck.slnx -c Release
+        run: dotnet test --project tests/HostDeck.Tests -c Release
 
       - name: Publish
         run: dotnet publish src/HostDeck.App -c Release -r win-x64 --self-contained -p:Version=${{ env.VERSION }} -p:ContinuousIntegrationBuild=true -p:Deterministic=true -o publish

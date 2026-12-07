@@ -40,10 +40,12 @@ If mRemoteNG is installed, HostDeck offers to import `%APPDATA%\mRemoteNG\confCo
 
 ### Linux (preview)
 
-A native Linux version (Ubuntu 22.04/24.04, Debian 12+, GNOME on X11 or Wayland via XWayland) is in development on the
-`linux` branch: same encrypted database, same libraries and backups as on Windows. Install the `.deb`
-(`sudo apt install ./hostdeck_<version>_amd64.deb`) or run the AppImage (needs `libfuse2`). RDP uses FreeRDP 3:
-`sudo apt install freerdp3-x11`. Details, status and differences: **[docs/LINUX.md](docs/LINUX.md)**.
+A native Linux version (Ubuntu 22.04/24.04, Debian 12+, GNOME on X11 or Wayland via XWayland) with the same encrypted
+database, libraries and backups as on Windows. It is built and released **separately** from the Windows version: look
+for the releases named “HostDeck … for Linux” (tag `linux-v…`) on the [releases page](../../releases). Install the
+`.deb` (`sudo apt install ./hostdeck_<version>_amd64.deb`) or run the AppImage (needs `libfuse2`, updates itself).
+RDP uses FreeRDP 3: `sudo apt install freerdp3-x11`. Serial consoles: `sudo usermod -aG dialout $USER`, then log in
+again. Details, status and differences: **[docs/LINUX.md](docs/LINUX.md)**.
 
 ## Features
 

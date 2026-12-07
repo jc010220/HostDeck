@@ -120,10 +120,11 @@ X11 keysyms are what RFB uses anyway, so key mapping is direct. Ctrl+Alt+Del but
   `.desktop` file, icons, `Depends: freerdp3-x11 | freerdp2-x11, libsecret-1-0, libice6, libsm6, libfontconfig1`.
   In-app updates are disabled for .deb installs (the package manager owns the files).
 * CI: a new `ubuntu-latest` job in `ci.yml` builds and tests the whole solution and publishes linux-x64.
-  Release: a **separate** `release-linux.yml` (SHA-pinned actions, minimal permissions, inputs only via `env`) builds
-  .deb + AppImage, `SHA256SUMS-linux.txt`, a build provenance attestation and attaches them to the same GitHub release.
-  The Windows release workflow is not changed; how both are tied together (tag trigger) is decided with the maintainer
-  before the first release.
+  Release: Windows and Linux are built and released **separately**. `release.yml` builds only the Windows app (tests
+  without the Linux UI); `release-linux.yml` (manual, SHA-pinned actions, minimal permissions, inputs only via `env`)
+  builds .deb + AppImage, `SHA256SUMS-linux.txt` and a build provenance attestation and publishes its **own** GitHub
+  release “HostDeck <version> for Linux” with tag `linux-v<version>` and Velopack channel `linux`. Linux releases are
+  never marked “Latest”, so download links and the Windows updater (channel `win`) keep pointing at Windows releases.
 
 ## 4. Milestones
 
@@ -164,7 +165,7 @@ A draft PR to `main` is opened once M2 is usable.
 | M3 Workspace & team | 🟡 | tabs, split view, detached windows, Ctrl+K, shortcuts, drag & drop (tree, tree → pane, tabs between panes), libraries via the shared view models; **open:** dragging a tab out of the window, icon set (currently Unicode symbols), polish |
 | M4 VNC | ✅ | verified against x11vnc |
 | M5 RDP | ✅ | verified against FreeRDP's shadow server (TLS, certificate dialog, password via pipe); **open:** keyboard release by hotkey (click into HostDeck works), test on GNOME/Wayland with a Windows server, FreeRDP 2 fallback for Ubuntu 22.04 (FreeRDP 3 is required for now) |
-| M6 Packaging | ✅ | `.deb` (`packaging/linux/build-deb.sh`), AppImage via Velopack (in-app updates), `release-linux.yml` (manual trigger only) |
+| M6 Packaging | ✅ | `.deb` (`packaging/linux/build-deb.sh`), AppImage via Velopack (in-app updates), `release-linux.yml` (manual trigger, own releases `linux-v…`) |
 | M7 Polish | ⏳ | Secret Service for "remember on this PC", lock with the desktop session, keyboard-release hotkey, docs |
 
 ### Manual test checklist (real desktop)

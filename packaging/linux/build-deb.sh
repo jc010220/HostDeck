@@ -23,6 +23,10 @@ for size in 32 48 64 128 256; do
   install -m 644 "$here/icons/hostdeck-$size.png" "$root/usr/share/icons/hicolor/${size}x${size}/apps/hostdeck.png"
 done
 
+# ICU hat je Distribution einen anderen Paketnamen (Ubuntu 22.04: libicu70, 24.04: libicu74, neuere: 76/77/78 …)
+# – .NET lädt jede Version ab 50; neuere zuerst, damit apt die vorhandene wählt.
+icu_deps=$(for v in $(seq 90 -1 70); do printf 'libicu%s | ' "$v"; done | sed 's/ | $//')
+
 installed_kb=$(du -sk "$root/opt" "$root/usr" | awk '{s+=$1} END {print s}')
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: hostdeck
@@ -32,7 +36,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: HostDeck <noreply@users.noreply.github.com>
 Installed-Size: $installed_kb
-Depends: libc6, libstdc++6, libssl3 | libssl3t64, libicu70 | libicu72 | libicu74 | libicu76, libfontconfig1, libx11-6, libice6, libsm6, zlib1g
+Depends: libc6, libstdc++6, libssl3 | libssl3t64, $icu_deps, libfontconfig1, libx11-6, libice6, libsm6, zlib1g
 Recommends: freerdp3-x11
 Suggests: libsecret-1-0
 Homepage: https://github.com/jc010220/HostDeck

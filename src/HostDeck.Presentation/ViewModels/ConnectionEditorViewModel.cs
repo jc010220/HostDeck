@@ -50,8 +50,13 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         _tags = s.EnvironmentTags ?? "";
         _favorite = s.Favorite;
 
-        CredentialOptions = [new CredentialOption(null, "(none – username/password below or inherited)"),
+        List<CredentialOption> credentials = [new CredentialOption(null, "(none – username/password below or inherited)"),
             .. vault.Items.OrderBy(c => c.Name).Select(c => new CredentialOption(c.Id, $"{c.Name}  ({c.DisplayUser})"))];
+        // Verweis auf ein Anmeldeprofil, das in diesem Tresor fehlt (z. B. Team-Eintrag eines Kollegen): behalten statt
+        // beim Speichern stillschweigend zu löschen
+        if (s.CredentialId is { } unknownId && credentials.All(o => o.Id != unknownId))
+            credentials.Add(new CredentialOption(unknownId, "(saved credential – not in this vault, kept)"));
+        CredentialOptions = credentials;
         _credential = CredentialOptions.FirstOrDefault(o => o.Id == s.CredentialId) ?? CredentialOptions[0];
         _username = s.Username ?? "";
         _domain = s.Domain ?? "";
@@ -82,14 +87,20 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         _restrictedAdmin = r.UseRestrictedAdmin;
 
         // Ab hier: Änderungen des Benutzers merken (für das gleichzeitige Bearbeiten mehrerer Einträge)
+        foreach (var name in CopyOrder)
+            _initial[name] = typeof(ConnectionEditorViewModel).GetProperty(name)!.GetValue(this);
         PropertyChanged += (_, e) =>
         {
+            // Automatisch nachgezogene Werte (Port ⇄ Protokoll) zählen nicht als Änderung des Benutzers: Das Ziel zieht
+            // sie selbst nach – und behält dabei seinen eigenen Port.
+            if (_syncing) return;
             if (e.PropertyName is { } name && !_touched.Contains(name)) _touched.Add(name);
         };
     }
 
     // ---- Mehrere Einträge gleichzeitig ----------------------------------------------------------------
     private readonly List<string> _touched = [];
+    private readonly Dictionary<string, object?> _initial = [];
 
     /// <summary>Bearbeitet mehrere markierte Einträge: Name und Adresse sind ausgeblendet, nur Geändertes wird übernommen.</summary>
     public int BulkCount { get; init; } = 1;
@@ -128,6 +139,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         {
             var property = typeof(ConnectionEditorViewModel).GetProperty(name)!;
             var value = property.GetValue(this);
+            if (Equals(value, _initial[name])) continue; // geändert und wieder zurückgestellt ⇒ nichts übernehmen
             if (OptionLists.TryGetValue(name, out var listName))
             {
                 // Option des Ziels mit gleichem Wert (Beschriftung „geerbt: …“ unterscheidet sich je Eintrag)

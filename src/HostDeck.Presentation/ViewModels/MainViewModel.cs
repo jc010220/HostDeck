@@ -907,11 +907,12 @@ public sealed partial class MainViewModel : ObservableObject
         var first = items[0];
         var editor = new ConnectionEditorViewModel(first.Node, SessionTree.Tree.Vault) { BulkCount = items.Count };
         if (!_dialogs.EditConnection(editor)) return; // übernimmt die Änderungen bereits beim ersten Eintrag
+        var failed = new List<string>();
         foreach (var item in items.Skip(1))
         {
             var target = new ConnectionEditorViewModel(item.Node, SessionTree.Tree.Vault);
             editor.CopyChangesTo(target);
-            if (target.Apply() is { } error) { StatusText = $"{item.Name}: {error}"; continue; }
+            if (target.Apply() is { } error) failed.Add($"{item.Name}: {error}");
         }
         foreach (var item in items)
         {
@@ -921,7 +922,11 @@ public sealed partial class MainViewModel : ObservableObject
         SessionTree.ApplyFilter();
         Persist();
         Reachability?.Invalidate();
-        StatusText = $"{items.Count} connections changed" + (skipped > 0 ? $" ({skipped} folder(s)/read-only entries skipped)" : "");
+        StatusText = $"{items.Count - failed.Count} connections changed" + (skipped > 0 ? $" ({skipped} folder(s)/read-only entries skipped)" : "")
+                     + (failed.Count > 0 ? $", {failed.Count} not changed" : "");
+        if (failed.Count > 0)
+            _dialogs.ShowError("Some connections were not changed",
+                string.Join(Environment.NewLine, failed.Take(15)) + (failed.Count > 15 ? $"{Environment.NewLine}… and {failed.Count - 15} more" : ""));
     }
 
     private bool Edit(TreeItemViewModel? item)

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.3
+
+Fixes from a code review (Windows and Linux):
+
+- **Bulk edit:** changing the protocol of several entries no longer overwrites their own ports; fields changed and
+  changed back are left alone; entries that could not be saved are listed instead of being counted as changed.
+- **Credentials:** an entry that points to a credential missing from this vault (e.g. a colleague's profile in a team
+  library) keeps that reference when it is edited instead of losing it silently.
+- **Shared libraries:** serial settings of an entry that inherits its protocol stay inherited after saving, and only
+  the entry's own serial values are written.
+- **Serial:** “Send break” reports when the signal could not be sent; closing a serial tab no longer races the reader.
+- **Session logs:** full-screen programs (top, menus on switch consoles) no longer produce endless lines; 8-bit control
+  sequences are removed.
+- **Windows:** Ctrl+Alt+L and Ctrl+Alt+→ no longer block AltGr input in other programs; Ctrl+Alt is reset after the
+  lock screen or UAC prompt; shortcuts act on the window in front (detached session windows included).
+- **Linux:** FreeRDP is stopped reliably when a tab closes; a crash in the UI shows a message instead of closing the
+  app; terminal shortcuts also work in VNC tabs; tree drag & drop no longer sticks after a cancelled drag; opening a
+  backup folder without a file manager shows an error; HostDeck no longer registers itself for all XML files.
+
 ## 1.2.2
 
 - **RDP: Ctrl+Alt releases the keyboard again.** HostDeck now follows Windows' foreground window instead of WPF's

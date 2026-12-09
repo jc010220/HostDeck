@@ -109,7 +109,7 @@ public sealed class BackupRestore(MainViewModel vm, StoreAdapter store, BackupSe
         {
             var start = new ProcessStartInfo(exe) { UseShellExecute = false };
             start.Environment["HOSTDECK_WAIT_FOR_INSTANCE"] = "1";
-            Process.Start(start);
+            lock (FreeRdpProcess.StartGate) Process.Start(start)?.Dispose();
         }
         lifetime?.Shutdown();
     }

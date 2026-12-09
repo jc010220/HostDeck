@@ -11,6 +11,8 @@ public partial class SessionWindow : FluentWindow
 {
     private readonly MainViewModel _main;
     private readonly WorkspaceViewModel _workspace;
+    /// <summary>Arbeitsbereich dieses Fensters (Ziel der Kürzel, die hier gedrückt werden).</summary>
+    internal WorkspaceViewModel SessionWorkspace => _workspace;
 
     public SessionWindow(MainViewModel main, WorkspaceViewModel workspace)
     {

@@ -22,13 +22,17 @@ internal sealed class SessionHotkeys : IDisposable
     private const int WmHotkey = 0x0312;
     private const uint ModAlt = 0x1, ModControl = 0x2, ModShift = 0x4, ModNoRepeat = 0x4000;
 
-    private static readonly (int Id, uint Mods, uint Key, string Action)[] Keys =
+    // Register = auch bei Windows anmelden (RegisterHotKey). Strg+Alt-Kürzel nicht: Windows löst sie auch für AltGr aus
+    // (AltGr+L = „ł“ auf polnischer/tschechischer Tastatur hätte HostDeck gesperrt) – die erkennt nur der eigene Hook,
+    // der AltGr (rechte Alt) ausschließt.
+    private static readonly (int Id, uint Mods, uint Key, string Action, bool Register)[] Keys =
     [
-        (2, ModControl | ModShift, 0x4B, "ctrl+shift+k"),      // Strg+Umschalt+K
-        (3, ModControl | ModAlt, 0x4C, "ctrl+alt+l"),          // Strg+Alt+L
-        (4, ModControl | ModAlt, 0x27, "ctrl+alt+arrowright"), // Strg+Alt+→
-        (5, ModControl | ModShift, 0x57, "ctrl+shift+w"),      // Strg+Umschalt+W: aktuellen Tab schließen – auch aus RDP/Terminal
+        (2, ModControl | ModShift, 0x4B, "ctrl+shift+k", true),         // Strg+Umschalt+K
+        (3, ModControl | ModAlt, 0x4C, "ctrl+alt+l", false),            // Strg+Alt+L
+        (4, ModControl | ModAlt, 0x27, "ctrl+alt+arrowright", false),   // Strg+Alt+→
+        (5, ModControl | ModShift, 0x57, "ctrl+shift+w", true),         // Strg+Umschalt+W: aktuellen Tab schließen – auch aus RDP/Terminal
     ];
+    private static readonly HashSet<int> _registrationFailureLogged = [];
 
     private readonly IntPtr _hwnd;
     private readonly Action<string> _handler;
@@ -51,6 +55,10 @@ internal sealed class SessionHotkeys : IDisposable
         Application.Current.Activated += OnActivated;
         _foregroundProc = (_, _, _, _, _, _, _) => UpdateState();
         _foregroundHook = SetWinEventHook(EventSystemForeground, EventSystemForeground, IntPtr.Zero, _foregroundProc, 0, 0, WinEventOutOfContext);
+        // Strg+Alt+Entf, Sperren, UAC: Das Loslassen von Strg/Alt passiert auf dem sicheren Desktop, den der Hook nicht
+        // sieht – ohne Zurücksetzen gälten Strg+Alt als weiter gedrückt und ein einfaches „l“ sperrte HostDeck
+        _desktopProc = (_, _, _, _, _, _, _) => ResetKeyState();
+        _desktopHook = SetWinEventHook(EventSystemDesktopSwitch, EventSystemDesktopSwitch, IntPtr.Zero, _desktopProc, 0, 0, WinEventOutOfContext);
         _current = this;
         _reassertTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _reassertTimer.Tick += (_, _) => Reassert();
@@ -59,7 +67,17 @@ internal sealed class SessionHotkeys : IDisposable
 
     // ---- Vordergrund (Windows) statt WPF-Aktivierung -----------------------------------------------------
 
-    private const uint EventSystemForeground = 0x0003, WinEventOutOfContext = 0x0000;
+    private const uint EventSystemForeground = 0x0003, EventSystemDesktopSwitch = 0x0020, WinEventOutOfContext = 0x0000;
+    private readonly WinEventProc _desktopProc;
+    private readonly IntPtr _desktopHook;
+
+    /// <summary>Gemerkte gedrückte Zusatztasten vergessen (danach zählt nur, was ab jetzt gedrückt wird).</summary>
+    private void ResetKeyState()
+    {
+        _modifiers.Clear();
+        _firedKeys.Clear();
+        _ctrl = _alt = _spoiled = false;
+    }
     private delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
     private readonly WinEventProc _foregroundProc;
     private readonly IntPtr _foregroundHook;
@@ -134,8 +152,8 @@ internal sealed class SessionHotkeys : IDisposable
         _registered = true;
         InstallReleaseHook();
         _reassertTimer.Start();
-        foreach (var k in Keys)
-            if (!RegisterHotKey(_hwnd, k.Id, k.Mods | ModNoRepeat, k.Key))
+        foreach (var k in Keys.Where(k => k.Register))
+            if (!RegisterHotKey(_hwnd, k.Id, k.Mods | ModNoRepeat, k.Key) && _registrationFailureLogged.Add(k.Id))
                 Log.Info($"Hotkey {k.Action} could not be registered (used by another program).");
     }
 
@@ -145,7 +163,7 @@ internal sealed class SessionHotkeys : IDisposable
         _registered = false;
         _reassertTimer.Stop();
         RemoveReleaseHook();
-        foreach (var k in Keys) UnregisterHotKey(_hwnd, k.Id);
+        foreach (var k in Keys.Where(k => k.Register)) UnregisterHotKey(_hwnd, k.Id);
     }
 
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -153,9 +171,8 @@ internal sealed class SessionHotkeys : IDisposable
         if (msg != WmHotkey) return IntPtr.Zero;
         var id = wParam.ToInt32();
         var match = Keys.FirstOrDefault(k => k.Id == id);
-        if (match.Action is null) return IntPtr.Zero;
+        if (match.Action is null || !MayAct()) return IntPtr.Zero; // nur „verbrauchen“, wenn HostDeck wirklich handelt
         handled = true;
-        if (!MayAct()) return IntPtr.Zero;
         _handler(match.Action);
         return IntPtr.Zero;
     }
@@ -176,9 +193,7 @@ internal sealed class SessionHotkeys : IDisposable
         if (_hook != IntPtr.Zero) return;
         _proc = KeyboardProc;
         _hook = SetWindowsHookEx(WhKeyboardLl, _proc, GetModuleHandle(null), 0);
-        _ctrl = _alt = _spoiled = false;
-        _modifiers.Clear();
-        _firedKeys.Clear();
+        ResetKeyState();
     }
 
     private void RemoveReleaseHook()
@@ -284,6 +299,7 @@ internal sealed class SessionHotkeys : IDisposable
         _source?.RemoveHook(Hook);
         Application.Current.Activated -= OnActivated;
         if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
+        if (_desktopHook != IntPtr.Zero) UnhookWinEvent(_desktopHook);
     }
 
     private const uint GaRoot = 2;

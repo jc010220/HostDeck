@@ -95,26 +95,38 @@ public partial class MainWindow : FluentWindow
     /// <summary>Tastenkürzel, die im Terminal gedrückt wurden (dort hat WebView2 den Tastaturfokus).</summary>
     private void OnTerminalShortcut(string key)
     {
+        var workspace = TargetWorkspace();
         switch (key)
         {
-            case "ctrl+shift+k" or "ctrl+shift+p": ShowPalette(Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this); break;
+            case "ctrl+shift+k" or "ctrl+shift+p": ShowPalette(Services.SessionHotkeys.ForegroundWindow() ?? this); break;
             case "ctrl+,": _vm.OpenSettingsCommand.Execute(null); break;
             case "ctrl+alt+l": _vm.LockNowCommand.Execute(null); break;
-            case "ctrl+tab": _vm.FocusedWorkspace.SelectNextTab(); break;
-            case "ctrl+shift+tab": _vm.FocusedWorkspace.SelectNextTab(backwards: true); break;
-            case "ctrl+shift+w": _vm.FocusedWorkspace.Close(_vm.FocusedWorkspace.ActiveTab); break;
+            case "ctrl+tab": workspace.SelectNextTab(); break;
+            case "ctrl+shift+tab": workspace.SelectNextTab(backwards: true); break;
+            case "ctrl+shift+w": workspace.Close(workspace.ActiveTab); break;
             case "ctrl+shift+m": _vm.ToggleMultiExecutionCommand.Execute(null); break;
-            case "ctrl+shift+d": _vm.DuplicateInSplitView(_vm.FocusedWorkspace.ActiveTab); break;
+            case "ctrl+shift+d": _vm.DuplicateInSplitView(workspace.ActiveTab); break;
             case "ctrl+shift+l": FocusQuickConnect(); break;
             case "ctrl+f": FocusSearch(); break;
             case "ctrl+shift+b": ToggleSidebar(); break;
-            case "ctrl+alt+arrowright": _vm.Workspace.FocusNextPane(); break;
-            case "ctrl+shift+1": _vm.Workspace.SetLayout(WorkspaceLayout.Single); break;
-            case "ctrl+shift+2": _vm.Workspace.SetLayout(WorkspaceLayout.TwoColumns); break;
-            case "ctrl+shift+3": _vm.Workspace.SetLayout(WorkspaceLayout.TwoRows); break;
-            case "ctrl+shift+4": _vm.Workspace.SetLayout(WorkspaceLayout.Grid); break;
+            case "ctrl+alt+arrowright": workspace.FocusNextPane(); break;
+            case "ctrl+shift+1": workspace.SetLayout(WorkspaceLayout.Single); break;
+            case "ctrl+shift+2": workspace.SetLayout(WorkspaceLayout.TwoColumns); break;
+            case "ctrl+shift+3": workspace.SetLayout(WorkspaceLayout.TwoRows); break;
+            case "ctrl+shift+4": workspace.SetLayout(WorkspaceLayout.Grid); break;
         }
     }
+
+    /// <summary>
+    /// Arbeitsbereich des Fensters, das Windows vorne hat: Kürzel aus einem abgelösten Fenster wirken dort, nicht im
+    /// Hauptfenster. (WPFs Aktivierung – und damit FocusedWorkspace – ist bei fokussierter RDP-Sitzung unzuverlässig.)
+    /// </summary>
+    private WorkspaceViewModel TargetWorkspace() => Services.SessionHotkeys.ForegroundWindow() switch
+    {
+        SessionWindow session => session.SessionWorkspace,
+        MainWindow => _vm.Workspace,
+        _ => _vm.FocusedWorkspace,
+    };
 
     /// <summary>
     /// Tippt der Benutzer gerade wirklich im Terminal? Nur dann, wenn das WebView2-Kindfenster den Windows-Fokus hat –
@@ -162,7 +174,8 @@ public partial class MainWindow : FluentWindow
                 main.ShowPalette((Window)sender);
                 e.Handled = true;
             }
-            else if (key == Key.L && mods == (ModifierKeys.Control | ModifierKeys.Alt))
+            // AltGr meldet sich als Strg+Alt: AltGr+L ist auf manchen Tastaturen ein Zeichen (ł) – nie sperren
+            else if (key == Key.L && mods == (ModifierKeys.Control | ModifierKeys.Alt) && !Keyboard.IsKeyDown(Key.RightAlt))
             {
                 main._vm.LockNowCommand.Execute(null);
                 e.Handled = true;

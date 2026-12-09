@@ -126,6 +126,8 @@ public sealed class ConfConsExporter(ConfConsExportOptions? options = null)
                 own = map.Write(node.Settings, ctx);
             }
 
+            // Optionale HostDeck-Felder (seriell) nur mit eigenen Werten – nie den aufgelösten Wert des Ordners festschreiben
+            if (map.Optional && own is null) continue;
             var inherit = own is null && inheritanceActive && map.InheritAttribute is not null;
 
             // HostDeck: Port ohne Wert in der ganzen Kette = Standardport des (eigenen) Protokolls.

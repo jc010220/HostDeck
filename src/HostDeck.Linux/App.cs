@@ -31,8 +31,31 @@ public sealed class App : Application
         Name = "HostDeck";
     }
 
+    private static bool _showingError;
+
+    /// <summary>Wie unter Windows: UI-Fehler protokollieren und weiterlaufen – offene Sitzungen nicht verlieren.</summary>
+    private static void OnUnhandledException(object? sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log.Error("UI", e.Exception);
+        e.Handled = true;
+        if (_showingError) return;
+        _showingError = true;
+        // Dialog nicht innerhalb des fehlerhaften Aufrufs öffnen – sonst Folgefehler
+        Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                new MessageDialog("Unexpected error", $"{e.Exception.Message}\n\nHostDeck keeps running. Details in the error log:\n{Log.Directory}", isError: true)
+                    .ShowModal(MainWindowInstance);
+            }
+            catch (Exception ex) { Log.Error("Error dialog", ex); }
+            finally { _showingError = false; }
+        }, DispatcherPriority.ApplicationIdle);
+    }
+
     public override void OnFrameworkInitializationCompleted()
     {
+        Dispatcher.UIThread.UnhandledException += OnUnhandledException;
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown; // Dialoge vor dem Hauptfenster dürfen die App nicht beenden

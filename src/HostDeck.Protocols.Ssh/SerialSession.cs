@@ -64,10 +64,13 @@ public sealed class SerialSession : ITerminalBackend
             port.Dispose();
             ct.ThrowIfCancellationRequested();
         }
+        var stream = port.BaseStream;
+        var cts = new CancellationTokenSource();
         _port = port;
-        _stream = port.BaseStream;
-        _cts = new CancellationTokenSource();
-        _ = Task.Run(() => ReadLoopAsync(_cts.Token));
+        _stream = stream;
+        _cts = cts;
+        // Stream und Token als lokale Werte übergeben: DisposeAsync setzt die Felder parallel auf null
+        _ = Task.Run(() => ReadLoopAsync(stream, cts.Token));
     }
 
     private async Task<SerialPort> OpenAsync(bool modemLines, CancellationToken ct)
@@ -94,7 +97,7 @@ public sealed class SerialSession : ITerminalBackend
         }
     }
 
-    private async Task ReadLoopAsync(CancellationToken ct)
+    private async Task ReadLoopAsync(Stream stream, CancellationToken ct)
     {
         var buffer = new byte[4096];
         string reason;
@@ -102,7 +105,7 @@ public sealed class SerialSession : ITerminalBackend
         {
             while (true)
             {
-                var n = await _stream!.ReadAsync(buffer, ct).ConfigureAwait(false);
+                var n = await stream.ReadAsync(buffer, ct).ConfigureAwait(false);
                 if (n == 0) { reason = "the port was closed"; break; }
                 var chars = new char[_decoder.GetCharCount(buffer, 0, n)];
                 _decoder.GetChars(buffer, 0, n, chars, 0);
@@ -141,19 +144,24 @@ public sealed class SerialSession : ITerminalBackend
     }
 
     /// <summary>Break-Signal senden (z. B. Cisco ROMMON / Passwort-Wiederherstellung), wie PuTTY „Send Break“.</summary>
-    public async Task SendBreakAsync()
+    /// <returns>false, wenn die Leitung geschlossen ist oder der Treiber das Signal ablehnt.</returns>
+    public async Task<bool> SendBreakAsync()
     {
-        if (_port is not { IsOpen: true } port) return;
+        if (_port is not { IsOpen: true } port) return false;
         try
         {
             port.BreakState = true;
             await Task.Delay(300).ConfigureAwait(false);
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            return false;
+        }
         finally
         {
             try { if (port.IsOpen) port.BreakState = false; }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or ObjectDisposedException) { }
         }
     }
 

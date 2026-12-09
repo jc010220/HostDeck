@@ -46,9 +46,16 @@ public partial class SettingsWindow : ModalWindow
     private void OnOpenTeamBackupFolder(object? sender, RoutedEventArgs e)
     {
         if (Vm.TeamFile is not { } file) return;
-        var folder = HostDeck.Presentation.Team.TeamBackup.FolderFor(file);
-        Directory.CreateDirectory(folder);
-        DesktopIntegration.OpenFolder(folder);
+        try
+        {
+            var folder = HostDeck.Presentation.Team.TeamBackup.FolderFor(file);
+            Directory.CreateDirectory(folder);
+            DesktopIntegration.OpenFolder(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            new MessageDialog("Team backups", ex.Message, isError: true).ShowModal(this);
+        }
     }
 
     private void OnCheckForUpdates(object? sender, RoutedEventArgs e) => Vm.CheckForUpdates?.Invoke();
@@ -80,8 +87,15 @@ public partial class SettingsWindow : ModalWindow
     private void OnOpenBackupFolder(object? sender, RoutedEventArgs e)
     {
         if (Vm.Backups?.Folder is not { } folder) return;
-        HostDeck.Core.Platform.AppPaths.EnsurePrivateDirectory(folder);
-        DesktopIntegration.OpenFolder(folder);
+        try
+        {
+            HostDeck.Core.Platform.AppPaths.EnsurePrivateDirectory(folder);
+            DesktopIntegration.OpenFolder(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            new MessageDialog("Backups", ex.Message, isError: true).ShowModal(this);
+        }
     }
 
     private void OnRestoreBackup(object? sender, RoutedEventArgs e)

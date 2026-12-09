@@ -27,7 +27,10 @@ public static class DesktopIntegration
         {
             var start = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
             start.ArgumentList.Add(target);
-            using var process = Process.Start(start);
+            lock (FreeRdpProcess.StartGate) // nie während ein FreeRDP-Start die Passwort-Pipe vererbbar hat
+            {
+                using var process = Process.Start(start);
+            }
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

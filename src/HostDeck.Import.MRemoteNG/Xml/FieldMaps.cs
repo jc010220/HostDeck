@@ -90,7 +90,7 @@ internal static partial class FieldMaps
             Attribute = SerialAttribute,
             Optional = true,
             Read = ReadSerial,
-            Write = (s, _) => s.Protocol == ProtocolKind.Serial ? WriteSerial(s.Serial) : null,
+            Write = (s, _) => WriteSerial(s),
         },
         Custom("Port", "InheritPort",
             read: (s, v, ctx) =>
@@ -206,28 +206,41 @@ internal static partial class FieldMaps
     /// <summary>Serielle Verbindung (nur HostDeck): „baud=9600;data=8;parity=None;stop=One;flow=None“.</summary>
     public const string SerialAttribute = "HostDeckSerial";
 
-    private static string WriteSerial(SerialSettings s)
+    /// <summary>
+    /// Nur die EIGENEN Werte des Knotens schreiben (Vererbung bleibt erhalten): „serial“ = Protokoll seriell ohne eigene
+    /// Leitungswerte, „protocol=inherit“ = eigene Leitungswerte, das Protokoll kommt aber vom Ordner. null = nichts.
+    /// </summary>
+    private static string? WriteSerial(ConnectionSettings settings)
     {
-        var d = ConnectionSettings.Defaults.Serial;
-        return string.Create(CultureInfo.InvariantCulture,
-            $"baud={s.BaudRate ?? d.BaudRate};data={s.DataBits ?? d.DataBits};parity={s.Parity ?? d.Parity};stop={s.StopBits ?? d.StopBits};flow={s.FlowControl ?? d.FlowControl}");
+        var s = settings.Serial;
+        var parts = new List<string>();
+        if (s.BaudRate is { } b) parts.Add(string.Create(CultureInfo.InvariantCulture, $"baud={b}"));
+        if (s.DataBits is { } d) parts.Add(string.Create(CultureInfo.InvariantCulture, $"data={d}"));
+        if (s.Parity is { } p) parts.Add($"parity={p}");
+        if (s.StopBits is { } st) parts.Add($"stop={st}");
+        if (s.FlowControl is { } f) parts.Add($"flow={f}");
+        if (settings.Protocol == ProtocolKind.Serial) return parts.Count == 0 ? "serial" : string.Join(";", parts);
+        if (parts.Count == 0) return null;
+        parts.Add("protocol=inherit");
+        return string.Join(";", parts);
     }
 
     private static void ReadSerial(ConnectionSettings s, string v, MapContext ctx)
     {
         if (v.Length == 0) return;
-        s.Protocol = ProtocolKind.Serial;
+        if (!v.Contains("protocol=inherit", StringComparison.OrdinalIgnoreCase)) s.Protocol = ProtocolKind.Serial;
         foreach (var part in v.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var kv = part.Split('=', 2, StringSplitOptions.TrimEntries);
             if (kv.Length != 2) continue;
             var ok = kv[0].ToLowerInvariant() switch
             {
-                "baud" => int.TryParse(kv[1], NumberStyles.None, CultureInfo.InvariantCulture, out var b) && b is > 0 and <= 4_000_000 && Set(() => s.Serial.BaudRate = b),
+                "baud" => int.TryParse(kv[1], NumberStyles.None, CultureInfo.InvariantCulture, out var b) && b is >= 50 and <= 4_000_000 && Set(() => s.Serial.BaudRate = b),
                 "data" => int.TryParse(kv[1], NumberStyles.None, CultureInfo.InvariantCulture, out var d) && d is >= 5 and <= 8 && Set(() => s.Serial.DataBits = d),
                 "parity" => System.Enum.TryParse<SerialParity>(kv[1], true, out var p) && System.Enum.IsDefined(p) && Set(() => s.Serial.Parity = p),
                 "stop" => System.Enum.TryParse<SerialStopBits>(kv[1], true, out var st) && System.Enum.IsDefined(st) && Set(() => s.Serial.StopBits = st),
                 "flow" => System.Enum.TryParse<SerialFlowControl>(kv[1], true, out var f) && System.Enum.IsDefined(f) && Set(() => s.Serial.FlowControl = f),
+                "protocol" => true,
                 _ => true,
             };
             if (!ok) ctx.Warn($"Invalid serial setting '{part}'.");

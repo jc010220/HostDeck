@@ -44,7 +44,8 @@ A native Linux version (Ubuntu 22.04/24.04, Debian 12+, GNOME on X11 or Wayland 
 database, libraries and backups as on Windows. It is built and released **separately** from the Windows version: look
 for the releases named “HostDeck … for Linux” (tag `linux-v…`) on the [releases page](../../releases). Install the
 `.deb` (`sudo apt install ./hostdeck_<version>_amd64.deb`) or run the AppImage (needs `libfuse2`, updates itself).
-RDP uses FreeRDP 3: `sudo apt install freerdp3-x11`. Serial consoles: `sudo usermod -aG dialout $USER`, then log in
+RDP uses FreeRDP 3: `sudo apt install freerdp3-x11` (Ubuntu 24.04+; Debian 12 from `bookworm-backports`; Ubuntu 22.04 only
+ships FreeRDP 2, so RDP is not available there yet). Serial consoles: `sudo usermod -aG dialout $USER`, then log in
 again. Details, status and differences: **[docs/LINUX.md](docs/LINUX.md)**.
 
 ## Features

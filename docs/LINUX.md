@@ -1,6 +1,6 @@
 # HostDeck for Linux – plan
 
-Status: **preview** on branch `linux` (milestones M0–M6 implemented, see "Status" at the end). The Windows app (`src/HostDeck.App`) stays unchanged in behavior; the Linux app
+Status: **preview**, part of `main` and released separately as “HostDeck … for Linux” (tag `linux-v…`; milestones M0–M6 implemented, see "Status" at the end). The Windows app (`src/HostDeck.App`) stays unchanged in behavior; the Linux app
 is an additional front end on top of the same platform-neutral libraries.
 
 ## 1. Goal and scope
@@ -86,8 +86,8 @@ Ctrl+wheel zoom, links (http/https only, opened via `xdg-open`). Highlighting st
 
 ### 3.2 RDP: FreeRDP 3 (`xfreerdp3`) as an embedded child process
 
-* Package dependency `freerdp3-x11 | freerdp2-x11` (Ubuntu 24.04 and Debian 12 ship FreeRDP 3; 22.04 only FreeRDP 2 –
-  supported with a reduced option set and a warning).
+* Package relation `Recommends: freerdp3-x11`. FreeRDP 3 ships with Ubuntu 24.04 and newer; Debian 12 has it only in
+  `bookworm-backports`; Ubuntu 22.04 ships only FreeRDP 2, which is not supported yet (RDP unavailable there, see Status).
 * Embedding: Avalonia `NativeControlHost` creates an X11 child window; `xfreerdp3 /parent-window:<XID>` draws into it.
   When the pane is resized, the FreeRDP window is resized (`XResizeWindow`) and `+dynamic-resolution` lets the session
   follow the pane – like the live resolution on Windows. Fixed resolutions use `/size` + `/smart-sizing` where requested.
@@ -117,9 +117,10 @@ X11 keysyms are what RFB uses anyway, so key mapping is direct. Ctrl+Alt+Del but
 * **AppImage** via Velopack (`vpk pack` on Linux produces an AppImage and supports in-app updates from GitHub
   releases – the same mechanism as on Windows). Needs FUSE 2 (`libfuse2` / `libfuse2t64`) on the host – documented.
 * **.deb** built with `dpkg-deb` from the same publish output into `/opt/hostdeck` + `/usr/bin/hostdeck` symlink,
-  `.desktop` file, icons, `Depends: freerdp3-x11 | freerdp2-x11, libsecret-1-0, libice6, libsm6, libfontconfig1`.
+  `.desktop` file, icons; `Depends:` only runtime libraries (libssl, ICU, fontconfig, X11, libice/libsm, zlib),
+  `Recommends: freerdp3-x11`, `Suggests: libsecret-1-0`.
   In-app updates are disabled for .deb installs (the package manager owns the files).
-* CI: a new `ubuntu-latest` job in `ci.yml` builds and tests the whole solution and publishes linux-x64.
+* CI: an `ubuntu-24.04` job in `ci.yml` builds and tests the whole solution and publishes linux-x64.
   Release: Windows and Linux are built and released **separately**. `release.yml` builds only the Windows app (tests
   without the Linux UI); `release-linux.yml` (manual, SHA-pinned actions, minimal permissions, inputs only via `env`)
   builds .deb + AppImage, `SHA256SUMS-linux.txt` and a build provenance attestation and publishes its **own** GitHub

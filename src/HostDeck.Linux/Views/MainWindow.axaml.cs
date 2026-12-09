@@ -39,6 +39,8 @@ public partial class MainWindow : Window
         // Ziehen: im Baum verschieben, auf einen Bereich ziehen öffnet dort
         SessionTreeView.AddHandler(PointerPressedEvent, OnTreePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         SessionTreeView.AddHandler(PointerMovedEvent, OnTreePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        SessionTreeView.AddHandler(PointerReleasedEvent, (_, _) => { _treeDragItem = null; _treePress = null; }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        SessionTreeView.AddHandler(PointerCaptureLostEvent, (_, _) => { _treeDragItem = null; _treePress = null; }, RoutingStrategies.Tunnel);
         DragDrop.SetAllowDrop(SessionTreeView, true);
         SessionTreeView.AddHandler(DragDrop.DragOverEvent, OnTreeDragOver);
         SessionTreeView.AddHandler(DragDrop.DropEvent, OnTreeDrop);
@@ -75,9 +77,14 @@ public partial class MainWindow : Window
 
     // ---- Tastenkürzel -------------------------------------------------------------------------------
 
-    /// <summary>Liegt der Tastaturfokus im Terminal? Dann gehören Strg+K/L/O/N/S … der Shell bzw. nano.</summary>
+    /// <summary>
+    /// Liegt der Tastaturfokus in einer Sitzung (Terminal oder VNC)? Dann gehören Strg+K/L/O/N/S/Z … dem entfernten
+    /// Rechner bzw. der Shell – nicht HostDeck (sonst machte z. B. Strg+Z im VNC-Fenster eine Baum-Änderung rückgängig).
+    /// </summary>
     internal static bool IsInTerminal(object? source) =>
-        source is Visual v && (v is Controls.TerminalControl || v.FindAncestorOfType<Controls.TerminalControl>() is not null);
+        source is Visual v && (v is Controls.TerminalControl or Controls.VncView
+                               || v.FindAncestorOfType<Controls.TerminalControl>() is not null
+                               || v.FindAncestorOfType<Controls.VncView>() is not null);
 
     private static bool IsTextInput(object? source) =>
         source is TextBox or AutoCompleteBox || source is Visual v && v.FindAncestorOfType<TextBox>() is not null;
@@ -105,11 +112,12 @@ public partial class MainWindow : Window
             case Key.D when mods == CtrlShift: _vm.DuplicateInSplitView(workspace.ActiveTab); return true;
             case Key.L when mods == CtrlShift: FocusQuickConnect(); return true;
             case Key.B when mods == CtrlShift: ToggleSidebar(); return true;
-            case Key.Right when mods == CtrlAlt: _vm.Workspace.FocusNextPane(); return true;
-            case Key.D1 or Key.NumPad1 when mods == CtrlShift: _vm.Workspace.SetLayout(WorkspaceLayout.Single); return true;
-            case Key.D2 or Key.NumPad2 when mods == CtrlShift: _vm.Workspace.SetLayout(WorkspaceLayout.TwoColumns); return true;
-            case Key.D3 or Key.NumPad3 when mods == CtrlShift: _vm.Workspace.SetLayout(WorkspaceLayout.TwoRows); return true;
-            case Key.D4 or Key.NumPad4 when mods == CtrlShift: _vm.Workspace.SetLayout(WorkspaceLayout.Grid); return true;
+            // im abgelösten Fenster dessen Bereiche, nicht die des Hauptfensters
+            case Key.Right when mods == CtrlAlt: workspace.FocusNextPane(); return true;
+            case Key.D1 or Key.NumPad1 when mods == CtrlShift: workspace.SetLayout(WorkspaceLayout.Single); return true;
+            case Key.D2 or Key.NumPad2 when mods == CtrlShift: workspace.SetLayout(WorkspaceLayout.TwoColumns); return true;
+            case Key.D3 or Key.NumPad3 when mods == CtrlShift: workspace.SetLayout(WorkspaceLayout.TwoRows); return true;
+            case Key.D4 or Key.NumPad4 when mods == CtrlShift: workspace.SetLayout(WorkspaceLayout.Grid); return true;
             case Key.F when mods == Ctrl: FocusSearch(); return true; // wie unter Windows auch aus dem Terminal
         }
         if (IsInTerminal(source)) return false;
@@ -343,6 +351,10 @@ public partial class MainWindow : Window
 
     private void OnTreePointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        // Ziehzustand jedes Mal zurücksetzen: Strg/Umschalt-Klick zieht nie (sonst verschob ein Strg+Klick den zuvor
+        // angeklickten Eintrag, weil Startpunkt und Element vom letzten Klick stehen geblieben waren)
+        _treeDragItem = null;
+        _treePress = null;
         var props = e.GetCurrentPoint(SessionTreeView).Properties;
         var clicked = ItemFromSource(e.Source);
         if (props.IsRightButtonPressed)

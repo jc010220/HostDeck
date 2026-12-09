@@ -14,7 +14,11 @@ namespace HostDeck.Linux.Services;
 /// </summary>
 public sealed partial class FreeRdpProcess : IDisposable
 {
-    private static readonly Lock StartGate = new();
+    /// <summary>
+    /// Sperre für ALLE Prozessstarts der App: Solange das Lese-Ende der Argument-Pipe (mit Passwort) vererbbar ist,
+    /// darf kein anderer Prozess (xdg-open, Neustart …) gestartet werden – er erbte sonst das Geheimnis.
+    /// </summary>
+    internal static readonly Lock StartGate = new();
     private readonly Process _process;
     private readonly FreeRdpOutputParser _parser = new();
     private int _exitCode = -1;
@@ -68,8 +72,18 @@ public sealed partial class FreeRdpProcess : IDisposable
                     Close(readFd); // im Elternprozess nicht mehr gebraucht
                 }
             }
-            using (var stream = new FileStream(new SafeFileHandle(writeFd, ownsHandle: true), FileAccess.Write))
+            try
+            {
+                using var stream = new FileStream(new SafeFileHandle(writeFd, ownsHandle: true), FileAccess.Write);
                 stream.Write(payload); // schließt danach ⇒ FreeRDP liest bis zum Ende
+            }
+            catch
+            {
+                // FreeRDP sofort beendet (EPIPE) o. Ä.: Prozess nicht verwaist zurücklassen
+                try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { }
+                process.Dispose();
+                throw;
+            }
             var rdp = new FreeRdpProcess(process);
             rdp.StartReaders();
             return rdp;
@@ -128,22 +142,35 @@ public sealed partial class FreeRdpProcess : IDisposable
     }
 
     /// <summary>Sauber trennen (SIGTERM), nach kurzer Zeit hart beenden.</summary>
-    public void Stop()
+    public void Stop() => Stop(disposeAfterwards: false);
+
+    private void Stop(bool disposeAfterwards)
     {
-        if (_process.HasExited) return;
+        bool running;
+        try { running = !_process.HasExited; } catch (InvalidOperationException) { running = false; }
+        if (!running)
+        {
+            if (disposeAfterwards) _process.Dispose();
+            return;
+        }
         Kill(_process.Id, SigTerm);
+        // Hart beenden, falls FreeRDP SIGTERM ignoriert (z. B. hängt an der Zertifikatsabfrage). Das Process-Objekt erst
+        // danach freigeben – auf einem freigegebenen Objekt scheiterte HasExited, und Kill() lief nie.
         _ = Task.Run(async () =>
         {
-            await Task.Delay(3000);
-            try { if (!_process.HasExited) _process.Kill(); } catch (InvalidOperationException) { }
+            try
+            {
+                if (!_process.WaitForExit(3000)) _process.Kill(entireProcessTree: false);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            finally
+            {
+                if (disposeAfterwards) _process.Dispose();
+            }
         });
     }
 
-    public void Dispose()
-    {
-        Stop();
-        _process.Dispose();
-    }
+    public void Dispose() => Stop(disposeAfterwards: true);
 
     private const int OCloexec = 0x80000;
     private const int FSetfd = 2;

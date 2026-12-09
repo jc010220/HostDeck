@@ -106,8 +106,7 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     {
         if (_session is SerialSession serial)
         {
-            await serial.SendBreakAsync();
-            WriteStatus("Break sent.");
+            WriteStatus(await serial.SendBreakAsync() ? "Break sent." : "Break could not be sent (port closed or not supported by the driver).");
         }
     }
 

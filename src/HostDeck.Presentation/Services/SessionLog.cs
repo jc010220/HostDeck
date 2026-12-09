@@ -107,6 +107,11 @@ public sealed class PrintableText
     private State _state;
     private readonly StringBuilder _line = new();
     private bool _carriageReturn;
+    /// <summary>
+    /// Höchstlänge einer Zeile: Vollbildprogramme (top, vim, Menüs von Switch-Konsolen) zeichnen per Cursorpositionierung
+    /// und senden nie einen Zeilenumbruch – ohne Grenze wüchse die Zeile die ganze Sitzung lang.
+    /// </summary>
+    public const int MaxLineLength = 4096;
 
     /// <summary>Angefangene, noch nicht abgeschlossene Zeile.</summary>
     public string Pending => _line.ToString();
@@ -131,10 +136,15 @@ public sealed class PrintableText
                     _state = State.Normal;
                     continue;
                 case State.Csi:
-                    if (c is >= '@' and <= '~') _state = State.Normal;
+                    if (c is >= '@' and <= '~')
+                    {
+                        _state = State.Normal;
+                        // Cursor positionieren / Bildschirm löschen = neuer Bildaufbau ⇒ bisherige Zeile abschließen
+                        if (c is 'H' or 'f' or 'J') FlushLine(lines);
+                    }
                     continue;
                 case State.Osc:
-                    if (c == '\a') _state = State.Normal;
+                    if (c is '\a' or '\u009c') _state = State.Normal; // BEL oder 8-Bit-ST
                     else if (c == '\u001b') _state = State.OscEsc;
                     continue;
                 case State.OscEsc:
@@ -146,6 +156,12 @@ public sealed class PrintableText
             {
                 case '\u001b':
                     _state = State.Esc;
+                    break;
+                case '\u009b': // 8-Bit-CSI
+                    _state = State.Csi;
+                    break;
+                case '\u009d' or '\u0090' or '\u009e' or '\u009f': // 8-Bit-OSC, DCS, PM, APC
+                    _state = State.Osc;
                     break;
                 case '\n':
                     lines.Add(_line.ToString());
@@ -165,8 +181,16 @@ public sealed class PrintableText
                     if (c >= ' ' && c != '\u007f' && !(c is >= '\u0080' and <= '\u009f')) Append(c);
                     break;
             }
+            if (_line.Length >= MaxLineLength) FlushLine(lines);
         }
         return lines;
+    }
+
+    private void FlushLine(List<string> lines)
+    {
+        if (_line.Length > 0) lines.Add(_line.ToString());
+        _line.Clear();
+        _carriageReturn = false;
     }
 
     private void Append(char c)

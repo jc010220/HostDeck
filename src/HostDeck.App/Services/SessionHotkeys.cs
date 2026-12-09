@@ -7,7 +7,8 @@ namespace HostDeck.App.Services;
 
 /// <summary>
 /// Hat eine RDP-Sitzung den Tastaturfokus, gehen alle Tasten an den entfernten Rechner – HostDeck-Kürzel kommen nie an.
-/// Daher meldet HostDeck einige Kürzel bei Windows an (RegisterHotKey), aber nur solange ein HostDeck-Fenster aktiv ist.
+/// Daher meldet HostDeck einige Kürzel bei Windows an (RegisterHotKey), aber nur solange ein HostDeck-Fenster vorne ist
+/// (Vordergrundfenster laut Windows – die WPF-Aktivierung ist bei fokussierter RDP-Sitzung unzuverlässig).
 /// So wirken sie auch aus einer Sitzung heraus, ohne andere Programme zu stören:
 /// Strg+Umschalt+K (Schnellsuche), Strg+Umschalt+W (Tab schließen), Strg+Alt+L (Sperren), Strg+Alt+→ (nächster Bereich).
 /// Dazu wie bei VMware: linke Strg + linke Alt drücken und loslassen (ohne andere Taste) ⇒ Tastatur aus der Sitzung lösen.
@@ -44,12 +45,53 @@ internal sealed class SessionHotkeys : IDisposable
         _handler = handler;
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(Hook);
+        // Aktiv/inaktiv nach dem Vordergrundfenster von Windows – nicht nach WPF: Hat das RDP-Steuerelement den Fokus,
+        // meldet WPF das Fenster mitunter als inaktiv (Application.Deactivated), obwohl HostDeck vorne ist. Dann waren
+        // Hook und Kürzel abgemeldet und Strg+Alt kam aus der RDP-Sitzung nie an.
         Application.Current.Activated += OnActivated;
-        Application.Current.Deactivated += OnDeactivated;
+        _foregroundProc = (_, _, _, _, _, _, _) => UpdateState();
+        _foregroundHook = SetWinEventHook(EventSystemForeground, EventSystemForeground, IntPtr.Zero, _foregroundProc, 0, 0, WinEventOutOfContext);
         _current = this;
         _reassertTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _reassertTimer.Tick += (_, _) => Reassert();
-        if (Application.Current.Windows.OfType<Window>().Any(w => w.IsActive)) Register();
+        UpdateState();
+    }
+
+    // ---- Vordergrund (Windows) statt WPF-Aktivierung -----------------------------------------------------
+
+    private const uint EventSystemForeground = 0x0003, WinEventOutOfContext = 0x0000;
+    private delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+    private readonly WinEventProc _foregroundProc;
+    private readonly IntPtr _foregroundHook;
+
+    /// <summary>Ist ein Fenster dieses Programms vorne (auch wenn eine eingebettete RDP-Sitzung den Fokus hat)?</summary>
+    private static bool ForegroundIsOurs()
+    {
+        var foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(foreground, out var pid);
+        return pid == (uint)Environment.ProcessId;
+    }
+
+    /// <summary>Das HostDeck-Fenster, das Windows gerade vorne hat (Haupt-, Sitzungs- oder Dialogfenster) – sonst null.</summary>
+    public static Window? ForegroundWindow()
+    {
+        if (Application.Current is not { } app) return null;
+        var root = GetAncestor(GetForegroundWindow(), GaRoot);
+        if (root == IntPtr.Zero) return null;
+        return app.Windows.OfType<Window>().FirstOrDefault(w => new WindowInteropHelper(w).Handle == root);
+    }
+
+    private void UpdateState()
+    {
+        if (ForegroundIsOurs())
+        {
+            if (_registered) Reassert(); else Register();
+        }
+        else
+        {
+            Unregister();
+        }
     }
 
     /// <summary>
@@ -75,17 +117,16 @@ internal sealed class SessionHotkeys : IDisposable
         if (Application.Current is not { } app) return false;
         if (System.Windows.Interop.ComponentDispatcher.IsThreadModal) return false;
         if (app.Windows.OfType<Views.LockWindow>().Any(w => w.IsVisible)) return false;
-        return app.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) is Views.MainWindow or Views.SessionWindow;
+        return ForegroundWindow() is Views.MainWindow or Views.SessionWindow;
     }
 
     private void OnActivated(object? sender, EventArgs e)
     {
         // Windows entfernt einen Low-Level-Hook still, wenn er einmal zu langsam war ⇒ bei jeder Aktivierung neu setzen
         RemoveReleaseHook();
-        Register();
-        InstallReleaseHook();
+        UpdateState();
+        if (_registered) InstallReleaseHook();
     }
-    private void OnDeactivated(object? sender, EventArgs e) => Unregister();
 
     private void Register()
     {
@@ -242,8 +283,25 @@ internal sealed class SessionHotkeys : IDisposable
         if (_current == this) _current = null;
         _source?.RemoveHook(Hook);
         Application.Current.Activated -= OnActivated;
-        Application.Current.Deactivated -= OnDeactivated;
+        if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
     }
+
+    private const uint GaRoot = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc proc, uint processId, uint threadId, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWinEvent(IntPtr hook);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);

@@ -50,14 +50,18 @@ public partial class MainWindow : FluentWindow
             {
                 if (key == "release")
                 {
-                    var active = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
-                    if (Behaviors.FocusRecovery.Release(active))
+                    // Nur aus einer RDP-Sitzung: Im SSH-/Telnet-Terminal wirken HostDeck-Kürzel ohnehin, dort nähme Strg+Alt
+                    // dem Terminal nur unnötig die Tastatur weg
+                    var active = Services.SessionHotkeys.ForegroundWindow() ?? this;
+                    var inRdp = Behaviors.FocusRecovery.FocusInRdpSession(active);
+                    HostDeck.Desktop.Log.Info($"Ctrl+Alt: focus in RDP session = {inRdp}"); // Fehlersuche, ohne Tasteninhalte
+                    if (inRdp && Behaviors.FocusRecovery.Release(active))
                         _vm.StatusText = "Keyboard released from the session – HostDeck shortcuts work now. Click into the session to continue there.";
                 }
                 else
                 {
                     // Bereich wechseln: Tastatur vorher aus der RDP-Sitzung lösen, sonst bliebe sie im alten Bereich
-                    if (key == "ctrl+alt+arrowright") Behaviors.FocusRecovery.Release(Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this);
+                    if (key == "ctrl+alt+arrowright") Behaviors.FocusRecovery.Release(Services.SessionHotkeys.ForegroundWindow() ?? this);
                     OnTerminalShortcut(key);
                 }
             });

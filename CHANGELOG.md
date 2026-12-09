@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2
+
+- **RDP: Ctrl+Alt releases the keyboard again.** HostDeck now follows Windows' foreground window instead of WPF's
+  activation state, which could report HostDeck as inactive while an RDP session had the keyboard – then Ctrl+Alt
+  and the session shortcuts (Ctrl+Shift+K/W, Ctrl+Alt+L/→) never arrived.
+- Ctrl+Alt only acts in RDP sessions; in SSH/Telnet terminals it no longer takes the keyboard away from the shell.
+
 ## 1.2.1
 
 - **Linux version:** released separately as “HostDeck 1.2.1 for Linux” (.deb and AppImage) – same features incl.

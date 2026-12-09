@@ -34,6 +34,25 @@ internal static class FocusRecovery
         return hwnd != IntPtr.Zero && focused != IntPtr.Zero && focused != hwnd && IsChild(hwnd, focused);
     }
 
+    /// <summary>
+    /// Liegt der Tastaturfokus in einer RDP-Sitzung? Das RDP-Steuerelement sitzt in einem WinForms-Host (Fensterklasse
+    /// „WindowsForms10.…“) – Terminals und Webseiten (WebView2, „Chrome_…“) dagegen nicht.
+    /// </summary>
+    public static bool FocusInRdpSession(Window? window)
+    {
+        if (window is null) return false;
+        var hwnd = new WindowInteropHelper(window).Handle;
+        var focused = CurrentFocus();
+        if (hwnd == IntPtr.Zero || focused == IntPtr.Zero || focused == hwnd || !IsChild(hwnd, focused)) return false;
+        var name = new System.Text.StringBuilder(256);
+        for (var h = focused; h != IntPtr.Zero && h != hwnd; h = GetParent(h))
+        {
+            name.Clear();
+            if (GetClassName(h, name, name.Capacity) > 0 && name.ToString().StartsWith("WindowsForms10.", StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Tastatur aus einer eingebetteten Sitzung (RDP …) zurück an HostDeck – die Sitzung bleibt offen.</summary>
     public static bool Release(Window window) => Reclaim(window);
 
@@ -83,4 +102,6 @@ internal static class FocusRecovery
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int maxCount);
 }

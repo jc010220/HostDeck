@@ -39,10 +39,18 @@ public partial class MainWindow : Window
         // Ziehen: im Baum verschieben, auf einen Bereich ziehen öffnet dort
         SessionTreeView.AddHandler(PointerPressedEvent, OnTreePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         SessionTreeView.AddHandler(PointerMovedEvent, OnTreePointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
-        SessionTreeView.AddHandler(PointerReleasedEvent, (_, _) => { _treeDragItem = null; _treePress = null; }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        SessionTreeView.AddHandler(PointerReleasedEvent, (_, _) =>
+        {
+            // Klick auf einen Teil der Mehrfachauswahl ohne Ziehen ⇒ jetzt nur noch dieser Eintrag (wie im Dateimanager)
+            if (_clearMultiOnRelease && _treeDragItem is not null) _vm.SessionTree.ClearMultiSelection();
+            _clearMultiOnRelease = false;
+            _treeDragItem = null;
+            _treePress = null;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         SessionTreeView.AddHandler(PointerCaptureLostEvent, (_, _) => { _treeDragItem = null; _treePress = null; }, RoutingStrategies.Tunnel);
         DragDrop.SetAllowDrop(SessionTreeView, true);
         SessionTreeView.AddHandler(DragDrop.DragOverEvent, OnTreeDragOver);
+        SessionTreeView.AddHandler(DragDrop.DragLeaveEvent, (_, _) => HideDropMarker());
         SessionTreeView.AddHandler(DragDrop.DropEvent, OnTreeDrop);
         // Ordner aufgeklappt ⇒ Online-Status der jetzt sichtbaren Verbindungen gleich prüfen
         SessionTreeView.AddHandler(TreeViewItem.ExpandedEvent, (_, _) => _vm.Reachability?.Invalidate());
@@ -290,7 +298,12 @@ public partial class MainWindow : Window
         MenuSepOpen.IsVisible = item is not null;
         MenuNewPersonal.IsVisible = item is null || isTeamRoot || item.Node.Ancestors().Any(a => a.Extensions.ContainsKey(HostDeck.Core.Sync.TreeMerge.TeamContainerKey));
         MenuSepEdit.IsVisible = item is not null;
-        MenuProperties.IsVisible = MenuRename.IsVisible = MenuDuplicate.IsVisible = MenuDelete.IsVisible = isConnection || isFolder;
+        MenuProperties.IsVisible = MenuRename.IsVisible = MenuDuplicate.IsVisible = MenuDelete.IsVisible = MenuCut.IsVisible = isConnection || isFolder;
+        MenuCut.Header = multi > 1 && item is { IsMultiSelected: true } ? $"Cut {multi} selected (to move)" : "Cut (to move)";
+        var cut = _vm.SessionTree.CutItems.Count;
+        MenuPaste.IsVisible = _vm.SessionTree.CanPaste(item);
+        MenuPaste.Header = (cut == 1 ? $"Paste “{_vm.SessionTree.CutItems[0].Name}”" : $"Paste {cut} entries")
+                           + (item is null ? " at the top level" : item.IsFolder ? $" into “{item.Name}”" : " here");
         MenuTeamSync.IsVisible = MenuTeamPassword.IsVisible = MenuTeamDiscard.IsVisible = MenuTeamRemovePassword.IsVisible = MenuTeamDisconnect.IsVisible = isTeamRoot;
     }
 
@@ -304,7 +317,11 @@ public partial class MainWindow : Window
 
     private void OnTreeKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _vm.SessionTree.HasCut) { _vm.SessionTree.ClearCut(); _vm.StatusText = "Move cancelled."; e.Handled = true; return; }
         if (e.Key == Key.Escape && _vm.SessionTree.MultiSelection.Count > 0) { _vm.SessionTree.ClearMultiSelection(); e.Handled = true; return; }
+        if (e.Key == Key.X && e.KeyModifiers == KeyModifiers.Control) { CutTreeSelection(); e.Handled = true; return; }
+        if (e.Key == Key.V && e.KeyModifiers == KeyModifiers.Control) { PasteTreeSelection(); e.Handled = true; return; }
+        if (e.Key is Key.Up or Key.Down && e.KeyModifiers == KeyModifiers.Alt) { NudgeTreeSelection(e.Key == Key.Up); e.Handled = true; return; }
         var item = _vm.SessionTree.SelectedItem;
         if (item is null) return;
         switch (e.Key)
@@ -344,6 +361,7 @@ public partial class MainWindow : Window
 
     private PointerPressedEventArgs? _treePress;
     private TreeItemViewModel? _treeDragItem;
+    private bool _clearMultiOnRelease;
     private Point _treeDragStart;
 
     private static TreeItemViewModel? ItemFromSource(object? source) =>
@@ -355,6 +373,7 @@ public partial class MainWindow : Window
         // angeklickten Eintrag, weil Startpunkt und Element vom letzten Klick stehen geblieben waren)
         _treeDragItem = null;
         _treePress = null;
+        _clearMultiOnRelease = false;
         var props = e.GetCurrentPoint(SessionTreeView).Properties;
         var clicked = ItemFromSource(e.Source);
         if (props.IsRightButtonPressed)
@@ -370,7 +389,9 @@ public partial class MainWindow : Window
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) { _vm.SessionTree.ToggleMultiSelect(clicked); e.Handled = true; return; }
             if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { _vm.SessionTree.SelectRange(clicked); e.Handled = true; return; }
         }
-        if (_vm.SessionTree.MultiSelection.Count > 0) _vm.SessionTree.ClearMultiSelection();
+        // Klick auf einen markierten Eintrag: Auswahl bleibt (zum gemeinsamen Ziehen); erst Loslassen ohne Ziehen hebt sie auf
+        if (clicked is { IsMultiSelected: true } && _vm.SessionTree.MultiSelection.Count > 1) _clearMultiOnRelease = true;
+        else if (_vm.SessionTree.MultiSelection.Count > 0) _vm.SessionTree.ClearMultiSelection();
         _treeDragItem = clicked;
         _treeDragStart = e.GetPosition(SessionTreeView);
         _treePress = e;
@@ -383,36 +404,145 @@ public partial class MainWindow : Window
         if (Math.Abs(delta.X) < 6 && Math.Abs(delta.Y) < 6) return;
         _treeDragItem = null;
         _treePress = null;
+        _clearMultiOnRelease = false;
+        // Gehört der Eintrag zur Mehrfachauswahl, geht die ganze Auswahl mit (IDs durch Komma getrennt)
+        var ids = string.Join(",", _vm.SessionTree.MoveSet(item).Select(i => i.Node.Id));
         var data = new DataTransfer();
-        data.Add(DataTransferItem.Create(PaneView.TreeItemFormat, item.Node.Id.ToString()));
-        await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Move | DragDropEffects.Link);
+        data.Add(DataTransferItem.Create(PaneView.TreeItemFormat, ids));
+        try { await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Move | DragDropEffects.Link); }
+        finally { HideDropMarker(); }
     }
 
-    private (TreeItemViewModel Source, TreeItemViewModel? Target, DropPosition Position)? TreeDrop(DragEventArgs e)
+    /// <summary>Gezogene Einträge aus den Ziehdaten (eine oder mehrere IDs).</summary>
+    internal static List<TreeItemViewModel> DraggedItems(MainViewModel vm, string ids)
     {
-        if (e.DataTransfer.TryGetValue(PaneView.TreeItemFormat) is not { } id) return null;
-        var source = _vm.SessionTree.AllItems.FirstOrDefault(i => i.Node.Id.ToString() == id);
-        if (source is null) return null;
+        var wanted = ids.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        return vm.SessionTree.AllItems.Where(i => wanted.Contains(i.Node.Id.ToString())).ToList();
+    }
+
+    private (List<TreeItemViewModel> Sources, TreeItemViewModel? Target, DropPosition Position, Control? Row)? TreeDrop(DragEventArgs e)
+    {
+        if (e.DataTransfer.TryGetValue(PaneView.TreeItemFormat) is not { } ids) return null;
+        var sources = DraggedItems(_vm, ids);
+        if (sources.Count == 0) return null;
         var target = ItemFromSource(e.Source);
-        if (target is null) return (source, null, DropPosition.Into); // leere Fläche ⇒ oberste Ebene
-        var container = (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>();
-        var y = container is null ? 0.5 : e.GetPosition(container).Y / Math.Max(1, container.Bounds.Height);
+        if (target is null) return (sources, null, DropPosition.Into, null); // leere Fläche ⇒ oberste Ebene
+        var row = HeaderRow((e.Source as Visual)?.FindAncestorOfType<TreeViewItem>());
+        var y = row is null ? 0.5 : e.GetPosition(row).Y / Math.Max(1, row.Bounds.Height);
         var position = target.IsFolder ? (y < 0.25 ? DropPosition.Before : y > 0.75 && !target.IsExpanded ? DropPosition.After : DropPosition.Into)
                                        : (y < 0.5 ? DropPosition.Before : DropPosition.After);
-        return (source, target, position);
+        return (sources, target, position, row);
     }
+
+    /// <summary>Nur die Zeile des Eintrags selbst (ein aufgeklappter Ordner umfasst sonst auch alle Kinder).</summary>
+    private static Control? HeaderRow(TreeViewItem? container) =>
+        container is null ? null
+        : container.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == "PART_Header") ?? container;
+
+    private TreeItemViewModel? _hoverFolder;
+    private DateTime _hoverSince;
 
     private void OnTreeDragOver(object? sender, DragEventArgs e)
     {
-        e.DragEffects = TreeDrop(e) is { } d && _vm.SessionTree.CanMove(d.Source, d.Target, d.Position) ? DragDropEffects.Move : DragDropEffects.None;
+        var drop = TreeDrop(e);
+        var allowed = drop is { } d && _vm.SessionTree.CanMove(d.Sources, d.Target, d.Position);
+        e.DragEffects = allowed ? DragDropEffects.Move : DragDropEffects.None;
         e.Handled = true;
+        if (allowed && drop!.Value.Row is { } row) ShowDropMarker(row, drop.Value.Position, drop.Value.Sources.Count);
+        else HideDropMarker();
+
+        // Kurz über einem zugeklappten Ordner verweilen ⇒ er klappt auf
+        if (drop is { Target: { IsFolder: true, IsExpanded: false } folder, Position: DropPosition.Into })
+        {
+            if (_hoverFolder != folder) { _hoverFolder = folder; _hoverSince = DateTime.UtcNow; }
+            else if (DateTime.UtcNow - _hoverSince > TimeSpan.FromMilliseconds(700)) { folder.IsExpanded = true; _hoverFolder = null; }
+        }
+        else _hoverFolder = null;
     }
 
     private void OnTreeDrop(object? sender, DragEventArgs e)
     {
-        if (TreeDrop(e) is { } d && _vm.SessionTree.CanMove(d.Source, d.Target, d.Position)) _vm.SessionTree.Move(d.Source, d.Target, d.Position);
+        HideDropMarker();
+        _hoverFolder = null;
+        if (TreeDrop(e) is { } d && _vm.SessionTree.Move(d.Sources, d.Target, d.Position))
+        {
+            _vm.SessionTree.SelectedItem = d.Sources[0];
+            SessionTreeView.Focus();
+        }
         e.Handled = true;
     }
+
+    private void ShowDropMarker(Control row, DropPosition position, int count)
+    {
+        if (row.TranslatePoint(new Point(0, 0), TreeDropOverlay) is not { } origin) { HideDropMarker(); return; }
+        var width = Math.Max(0, TreeDropOverlay.Bounds.Width - origin.X - 4);
+        var height = row.Bounds.Height;
+        double markerTop;
+        if (position == DropPosition.Into)
+        {
+            TreeDropMarker.BorderThickness = new Thickness(2);
+            TreeDropMarker.Background = null;
+            TreeDropMarker.Width = width;
+            TreeDropMarker.Height = height;
+            markerTop = origin.Y;
+        }
+        else
+        {
+            TreeDropMarker.BorderThickness = new Thickness(0);
+            TreeDropMarker.Background = TreeDropMarker.BorderBrush;
+            TreeDropMarker.Width = width;
+            TreeDropMarker.Height = 2;
+            markerTop = position == DropPosition.Before ? origin.Y - 1 : origin.Y + height - 1;
+        }
+        Canvas.SetLeft(TreeDropMarker, origin.X);
+        Canvas.SetTop(TreeDropMarker, markerTop);
+        TreeDropMarker.IsVisible = true;
+
+        TreeDropBadge.IsVisible = count > 1;
+        if (count > 1)
+        {
+            TreeDropCount.Text = count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            Canvas.SetLeft(TreeDropBadge, Math.Max(0, origin.X + width - 28));
+            Canvas.SetTop(TreeDropBadge, position == DropPosition.Into ? origin.Y + height / 2 - 8 : markerTop - 7);
+        }
+    }
+
+    private void HideDropMarker() => TreeDropMarker.IsVisible = TreeDropBadge.IsVisible = false;
+
+    // ---- Verschieben per Tastatur und Menü ----
+
+    private IReadOnlyList<TreeItemViewModel> TreeMoveSet() =>
+        _vm.SessionTree.SelectedItem is { } item ? _vm.SessionTree.MoveSet(item)
+        : _vm.SessionTree.MultiSelection is { Count: > 0 } multi ? multi : [];
+
+    private void CutTreeSelection()
+    {
+        var items = TreeMoveSet().Where(i => !i.IsTeam).ToList();
+        if (items.Count == 0) return;
+        _vm.StatusText = _vm.SessionTree.Cut(items)
+            ? $"Cut {(items.Count == 1 ? $"“{items[0].Name}”" : $"{items.Count} entries")} – select a folder and press Ctrl+V to move {(items.Count == 1 ? "it" : "them")} there (Esc cancels)"
+            : "Read-only library entries cannot be moved.";
+    }
+
+    private void PasteTreeSelection()
+    {
+        if (!_vm.SessionTree.HasCut) return;
+        var moved = _vm.SessionTree.CutItems.ToList();
+        if (_vm.SessionTree.Paste(_vm.SessionTree.SelectedItem)) _vm.SessionTree.SelectedItem = moved[0];
+        else _vm.StatusText = "Cannot paste here (into itself or into a read-only library).";
+    }
+
+    private void NudgeTreeSelection(bool up)
+    {
+        var items = TreeMoveSet();
+        if (items.Count == 0) return;
+        var selected = _vm.SessionTree.SelectedItem;
+        if (up ? _vm.SessionTree.MoveUp(items) : _vm.SessionTree.MoveDown(items))
+            _vm.SessionTree.SelectedItem = selected is not null && items.Contains(selected) ? selected : items[0];
+    }
+
+    private void OnMenuCut(object? sender, RoutedEventArgs e) => CutTreeSelection();
+    private void OnMenuPaste(object? sender, RoutedEventArgs e) => PasteTreeSelection();
 
     // ---- Seitenleiste ein-/ausklappen ---------------------------------------------------------------
 

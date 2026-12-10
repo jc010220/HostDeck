@@ -10,7 +10,8 @@ namespace HostDeck.App.Behaviors;
 /// <summary>
 /// Drag &amp; Drop im Session-Tree: <c>behaviors:TreeDragDrop.ViewModel="{Binding SessionTree}"</c>.
 /// Oberes/unteres Viertel eines Eintrags ⇒ davor/dahinter, Mitte eines Ordners ⇒ hinein.
-/// Ziehen auf einen Workspace-Bereich öffnet die Verbindung dort (siehe PaneView).
+/// Gehört der gezogene Eintrag zur Mehrfachauswahl, wird die ganze Auswahl verschoben.
+/// Ziehen auf einen Workspace-Bereich öffnet die Verbindung(en) dort (siehe PaneView).
 /// </summary>
 public static class TreeDragDrop
 {
@@ -23,6 +24,16 @@ public static class TreeDragDrop
     private static Point _dragStart;
     private static TreeItemViewModel? _dragItem;
     private static DropAdorner? _adorner;
+
+    /// <summary>Ziehvorgang beendet (abgelegt oder abgebrochen) – die Maus-loslassen-Nachricht kommt dann nicht mehr an.</summary>
+    public static event Action? DragFinished;
+
+    /// <summary>Datenformat für mehrere gezogene Einträge (zusätzlich zum einzelnen <see cref="TreeItemViewModel"/>).</summary>
+    public static readonly string ManyFormat = "HostDeck.TreeItems";
+
+    public static IReadOnlyList<TreeItemViewModel>? DraggedItems(IDataObject data) =>
+        data.GetData(ManyFormat) as TreeItemViewModel[]
+        ?? (data.GetData(typeof(TreeItemViewModel)) is TreeItemViewModel single ? [single] : null);
 
     private static void OnViewModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -49,26 +60,35 @@ public static class TreeDragDrop
 
         var item = _dragItem;
         _dragItem = null;
-        DragDrop.DoDragDrop(tree, new DataObject(typeof(TreeItemViewModel), item), DragDropEffects.Move | DragDropEffects.Link);
-        ClearAdorner();
+        if (GetViewModel(tree) is not { } vm) return;
+        var items = vm.MoveSet(item);
+        var data = new DataObject(typeof(TreeItemViewModel), item);
+        data.SetData(ManyFormat, items.ToArray());
+        try { DragDrop.DoDragDrop(tree, data, DragDropEffects.Move | DragDropEffects.Link); }
+        finally
+        {
+            ClearAdorner();
+            DragFinished?.Invoke();
+        }
     }
 
     private static void OnDragOver(object sender, DragEventArgs e)
     {
         var tree = (TreeView)sender;
         e.Handled = true;
-        if (GetViewModel(tree) is not { } vm || e.Data.GetData(typeof(TreeItemViewModel)) is not TreeItemViewModel source)
+        if (GetViewModel(tree) is not { } vm || DraggedItems(e.Data) is not { } sources)
         {
             e.Effects = DragDropEffects.None;
             return;
         }
 
         var (container, target, position) = HitTest(tree, e);
-        var allowed = vm.CanMove(source, target, position);
+        var allowed = vm.CanMove(sources, target, position);
         e.Effects = allowed ? DragDropEffects.Move : DragDropEffects.None;
         AutoScroll(tree, e);
+        AutoExpand(target, position);
 
-        if (allowed && container is not null) ShowAdorner(container, position);
+        if (allowed && container is not null) ShowAdorner(container, position, sources.Count);
         else ClearAdorner();
     }
 
@@ -76,11 +96,63 @@ public static class TreeDragDrop
     {
         var tree = (TreeView)sender;
         ClearAdorner();
-        if (GetViewModel(tree) is not { } vm || e.Data.GetData(typeof(TreeItemViewModel)) is not TreeItemViewModel source) return;
+        _hoverFolder = null;
+        if (GetViewModel(tree) is not { } vm || DraggedItems(e.Data) is not { } sources) return;
         var (_, target, position) = HitTest(tree, e);
-        if (vm.Move(source, target, position))
-            source.IsSelected = true;
+        if (vm.Move(sources, target, position))
+        {
+            sources[0].IsSelected = true;
+            FocusItem(tree, sources[0]);
+        }
         e.Handled = true;
+    }
+
+    // Kurz über einem zugeklappten Ordner verweilen ⇒ er klappt auf (wie im Explorer)
+    private static TreeItemViewModel? _hoverFolder;
+    private static DateTime _hoverSince;
+
+    private static void AutoExpand(TreeItemViewModel? target, DropPosition position)
+    {
+        if (target is not { IsFolder: true, IsExpanded: false } || position != DropPosition.Into)
+        {
+            _hoverFolder = null;
+            return;
+        }
+        if (_hoverFolder != target)
+        {
+            _hoverFolder = target;
+            _hoverSince = DateTime.UtcNow;
+        }
+        else if (DateTime.UtcNow - _hoverSince > TimeSpan.FromMilliseconds(700))
+        {
+            target.IsExpanded = true;
+            _hoverFolder = null;
+        }
+    }
+
+    /// <summary>Eintrag nach dem Verschieben sichtbar machen und fokussieren (Tastatur arbeitet dort weiter).</summary>
+    public static void FocusItem(TreeView tree, TreeItemViewModel item)
+    {
+        tree.Dispatcher.BeginInvoke(() =>
+        {
+            tree.UpdateLayout();
+            ItemsControl parent = tree;
+            TreeViewItem? container = null;
+            foreach (var step in item.Parent is null ? [item] : Ancestors(item).Reverse().Append(item))
+            {
+                container = parent.ItemContainerGenerator.ContainerFromItem(step) as TreeViewItem;
+                if (container is null) return;
+                if (step != item) { container.IsExpanded = true; container.UpdateLayout(); }
+                parent = container;
+            }
+            container?.BringIntoView();
+            container?.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Background);
+
+        static IEnumerable<TreeItemViewModel> Ancestors(TreeItemViewModel i)
+        {
+            for (var p = i.Parent; p is not null; p = p.Parent) yield return p;
+        }
     }
 
     private static (TreeViewItem? Container, TreeItemViewModel? Target, DropPosition Position) HitTest(TreeView tree, DragEventArgs e)
@@ -125,7 +197,7 @@ public static class TreeDragDrop
         return null;
     }
 
-    private static void ShowAdorner(TreeViewItem container, DropPosition position)
+    private static void ShowAdorner(TreeViewItem container, DropPosition position, int count)
     {
         var header = container.Template.FindName("PART_Header", container) as UIElement ?? container;
         if (_adorner?.AdornedElement == header)
@@ -135,7 +207,7 @@ public static class TreeDragDrop
         }
         ClearAdorner();
         if (AdornerLayer.GetAdornerLayer(header) is not { } layer) return;
-        _adorner = new DropAdorner(header) { Position = position };
+        _adorner = new DropAdorner(header) { Position = position, Count = count };
         layer.Add(_adorner);
     }
 
@@ -150,6 +222,7 @@ public static class TreeDragDrop
     private sealed class DropAdorner(UIElement adorned) : Adorner(adorned)
     {
         private DropPosition _position;
+        public int Count { get; init; } = 1;
 
         public DropPosition Position
         {
@@ -167,6 +240,17 @@ public static class TreeDragDrop
                 case DropPosition.Before: dc.DrawLine(pen, new Point(0, 1), new Point(size.Width, 1)); break;
                 case DropPosition.After: dc.DrawLine(pen, new Point(0, size.Height - 1), new Point(size.Width, size.Height - 1)); break;
                 default: dc.DrawRoundedRectangle(null, pen, new Rect(1, 1, Math.Max(0, size.Width - 2), Math.Max(0, size.Height - 2)), 4, 4); break;
+            }
+            if (Count > 1)
+            {
+                // Plakette „3“ am rechten Rand: Es wird die ganze Auswahl verschoben
+                var text = new FormattedText(Count.ToString(System.Globalization.CultureInfo.CurrentCulture), System.Globalization.CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight, new Typeface("Segoe UI Semibold"), 11, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                var w = Math.Max(text.Width + 10, 18);
+                var y = Position switch { DropPosition.Before => 1 - 8, DropPosition.After => size.Height - 1 - 8, _ => size.Height / 2 - 8 };
+                var badge = new Rect(Math.Max(0, size.Width - w - 2), y, w, 16);
+                dc.DrawRoundedRectangle(brush, null, badge, 8, 8);
+                dc.DrawText(text, new Point(badge.X + (badge.Width - text.Width) / 2, badge.Y + (16 - text.Height) / 2));
             }
             IsHitTestVisible = false;
         }

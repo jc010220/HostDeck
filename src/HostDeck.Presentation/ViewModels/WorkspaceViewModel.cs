@@ -36,6 +36,9 @@ public sealed partial class SessionTabViewModel : ObservableObject
     public string UserDisplay => string.IsNullOrEmpty(Credentials.Domain) ? Credentials.Username : $@"{Credentials.Domain}\{Credentials.Username}";
     public string ToolTip => $"{Connection.Path}\n{Protocol.DisplayName()} → {Endpoint}" + (UserDisplay.Length > 0 ? $"\nUser: {UserDisplay}" : "");
 
+    /// <summary>Eintrag wurde im Baum verschoben – die Sitzung läuft weiter, nur die Pfadanzeige ändert sich.</summary>
+    public void NotifyPathChanged() => OnPropertyChanged(nameof(ToolTip));
+
     [ObservableProperty] private string _title;
     [ObservableProperty] private SessionState _state = SessionState.Disconnected;
 

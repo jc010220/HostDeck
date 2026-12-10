@@ -233,10 +233,10 @@ public sealed class PaneView : Border
             if (!_workspace.AllTabs.Contains(tab)) _main.MoveTabToWorkspace(tab, _workspace, _pane); // aus einem anderen Fenster
             else _workspace.MoveTab(tab, _pane);
         }
-        else if (e.DataTransfer.TryGetValue(TreeItemFormat) is { } nodeId &&
-                 _main.SessionTree.AllItems.FirstOrDefault(i => i.Node.Id.ToString() == nodeId) is { } item)
+        else if (e.DataTransfer.TryGetValue(TreeItemFormat) is { } nodeIds)
         {
-            _main.OpenInPane(item, _pane);
+            // Ein oder mehrere Einträge aus dem Baum ⇒ alle hier öffnen
+            foreach (var item in MainWindow.DraggedItems(_main, nodeIds)) _main.OpenInPane(item, _pane);
         }
         e.Handled = true;
     }

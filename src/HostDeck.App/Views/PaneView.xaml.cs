@@ -98,9 +98,10 @@ public partial class PaneView : UserControl
                 Workspace?.MoveTab(tab, Pane, index);
             }
         }
-        else if (e.Data.GetData(typeof(TreeItemViewModel)) is TreeItemViewModel item)
+        else if (Behaviors.TreeDragDrop.DraggedItems(e.Data) is { } items)
         {
-            OpenTreeItem?.Invoke(item, Pane);
+            // Mehrere markierte Einträge in den Bereich gezogen ⇒ alle dort öffnen
+            foreach (var item in items) OpenTreeItem?.Invoke(item, Pane);
         }
         e.Handled = true;
     }

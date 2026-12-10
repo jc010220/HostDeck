@@ -31,8 +31,16 @@
             <Setter Property="Padding" Value="8,0" />
         </Style>
         <!-- Mehrfachauswahl (Strg/Umschalt+Klick) -->
-        <Style Selector="TreeView#SessionTreeView StackPanel.multi">
+        <!-- Hintergrund per Stil, nicht als festen Wert am Element: ein fester Wert hätte die Markierung überdeckt -->
+        <Style Selector="TreeView#SessionTreeView StackPanel.row">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="TreeView#SessionTreeView StackPanel.row.multi">
             <Setter Property="Background" Value="#660078D4" />
+        </Style>
+        <!-- Ausgeschnitten (Strg+X): blass, bis eingefügt -->
+        <Style Selector="TreeView#SessionTreeView StackPanel.cut">
+            <Setter Property="Opacity" Value="0.45" />
         </Style>
         <Style Selector="TreeViewItem" x:DataType="vm:TreeItemViewModel">
             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
@@ -134,6 +142,7 @@
                             <TextBlock DockPanel.Dock="Bottom" Margin="4,6,0,0" Classes="tertiary">
                                 <Run Text="{Binding SessionTree.VisibleConnectionCount}" /><Run Text=" connections" />
                             </TextBlock>
+                            <Panel>
                             <TreeView x:Name="SessionTreeView" ItemsSource="{Binding SessionTree.Items}"
                                       SelectedItem="{Binding SessionTree.SelectedItem, Mode=TwoWay}"
                                       DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
@@ -151,6 +160,8 @@
                                         <MenuItem x:Name="MenuProperties" Header="Properties …" InputGesture="F4" Click="OnMenuEdit" />
                                         <MenuItem x:Name="MenuRename" Header="Rename" InputGesture="F2" Click="OnMenuRename" />
                                         <MenuItem x:Name="MenuDuplicate" Header="Duplicate" InputGesture="Ctrl+D" Click="OnMenuDuplicate" />
+                                        <MenuItem x:Name="MenuCut" Header="Cut (to move)" InputGesture="Ctrl+X" Click="OnMenuCut" />
+                                        <MenuItem x:Name="MenuPaste" Header="Paste here" InputGesture="Ctrl+V" Click="OnMenuPaste" FontWeight="SemiBold" />
                                         <MenuItem x:Name="MenuDelete" Header="Delete" InputGesture="Delete" Click="OnMenuDelete" />
                                         <MenuItem x:Name="MenuTeamSync" Header="Sync libraries" InputGesture="Ctrl+S" Command="{Binding SyncTeamCommand}" />
                                         <MenuItem x:Name="MenuTeamDiscard" Header="Discard unsaved changes …" Command="{Binding DiscardTeamChangesCommand}" />
@@ -161,7 +172,7 @@
                                 </TreeView.ContextMenu>
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="vm:TreeItemViewModel" ItemsSource="{Binding Children}">
-                                        <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent" Classes.multi="{Binding IsMultiSelected}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" Classes="row" Classes.multi="{Binding IsMultiSelected}" Classes.cut="{Binding IsCut}">
                                             <TextBlock Width="22" TextAlignment="Center" VerticalAlignment="Center">
                                                 <TextBlock.Text>
                                                     <MultiBinding Converter="{x:Static l:TreeIconConverter.Instance}">
@@ -180,6 +191,14 @@
                                     </TreeDataTemplate>
                                 </TreeView.ItemTemplate>
                             </TreeView>
+                                <!-- Einfügemarke beim Ziehen (davor/dahinter: Linie, in Ordner: Rahmen) und Anzahl der gezogenen Einträge -->
+                                <Canvas x:Name="TreeDropOverlay" IsHitTestVisible="False">
+                                    <Border x:Name="TreeDropMarker" IsVisible="False" BorderBrush="{DynamicResource SystemAccentColor}" CornerRadius="4" />
+                                    <Border x:Name="TreeDropBadge" IsVisible="False" Padding="6,0" CornerRadius="8" Background="{DynamicResource SystemAccentColor}">
+                                        <TextBlock x:Name="TreeDropCount" Foreground="White" FontSize="11" FontWeight="SemiBold" />
+                                    </Border>
+                                </Canvas>
+                            </Panel>
                         </DockPanel>
                     </TabItem>
 

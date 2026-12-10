@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.5
+
+- **Ctrl+Alt works again** to get the keyboard out of an active session – now from every session type (RDP, SSH/Telnet
+  terminal, VNC, web) and without relying on Windows' unreliable focus detection, which made it silently do nothing
+  since 1.2.2.
+- **Moving connections – several at once:** select entries with Ctrl+click / Shift+click and drag one of them – the
+  whole selection moves together and keeps its order (a badge shows how many). Entries inside a selected folder move
+  with the folder. Dragging the selection onto a pane opens all of them there.
+- **Cut and paste to move:** Ctrl+X (or right-click → Cut), select a folder, Ctrl+V – also across long lists where
+  dragging is awkward. Cut entries are shown faded; Esc cancels.
+- **Alt+↑ / Alt+↓** moves the selected entries up or down within their folder.
+- Hovering over a closed folder while dragging opens it; the status bar says what was moved (Ctrl+Z undoes it).
+- Entries with an open session can be moved like any other – the session keeps running, the tab shows the new path.
+- Linux: Ctrl+click / Shift+click selection is now visibly highlighted in the connection list.
+
 ## 1.2.4
 
 - **Console servers over Telnet (e.g. AirConsole, ser2net):** the online status in the connection list no longer

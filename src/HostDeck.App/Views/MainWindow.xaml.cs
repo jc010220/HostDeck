@@ -18,6 +18,10 @@ public partial class MainWindow : FluentWindow
         _vm = viewModel;
         DataContext = viewModel;
         InitializeComponent();
+        // Nach dem Ziehen kommt kein Loslassen-Ereignis mehr: die Mehrfachauswahl dann nicht aufheben
+        Action dragFinished = () => _clearMultiOnRelease = false;
+        Behaviors.TreeDragDrop.DragFinished += dragFinished;
+        Closed += (_, _) => Behaviors.TreeDragDrop.DragFinished -= dragFinished;
 
         SidebarColumn.Width = new GridLength(Math.Clamp(viewModel.Settings.SidebarWidth, 200, 700));
         SetSidebarVisible(!viewModel.Settings.SidebarCollapsed, save: false);
@@ -50,12 +54,13 @@ public partial class MainWindow : FluentWindow
             {
                 if (key == "release")
                 {
-                    // Nur aus einer RDP-Sitzung: Im SSH-/Telnet-Terminal wirken HostDeck-Kürzel ohnehin, dort nähme Strg+Alt
-                    // dem Terminal nur unnötig die Tastatur weg
+                    // Aus jeder eingebetteten Sitzung (RDP, SSH/Telnet-Terminal, VNC, Web): Tastatur zurück an HostDeck.
+                    // Nicht von einer Fenster-/Fokuserkennung abhängig machen – die ist bei RDP unzuverlässig (1.2.2–1.2.4
+                    // löste deshalb oft gar nicht aus).
                     var active = Services.SessionHotkeys.ForegroundWindow() ?? this;
-                    var inRdp = Behaviors.FocusRecovery.FocusInRdpSession(active);
-                    HostDeck.Desktop.Log.Info($"Ctrl+Alt: focus in RDP session = {inRdp}"); // Fehlersuche, ohne Tasteninhalte
-                    if (inRdp && Behaviors.FocusRecovery.Release(active))
+                    var released = Behaviors.FocusRecovery.Release(active);
+                    HostDeck.Desktop.Log.Info($"Ctrl+Alt: released = {released}, focus = {Behaviors.FocusRecovery.DescribeFocus(active)}"); // Fehlersuche, ohne Tasteninhalte
+                    if (released)
                         _vm.StatusText = "Keyboard released from the session – HostDeck shortcuts work now. Click into the session to continue there.";
                 }
                 else
@@ -390,11 +395,62 @@ public partial class MainWindow : FluentWindow
             _vm.SessionTree.SelectRange(item);
             e.Handled = true;
         }
+        else if (item.IsMultiSelected && _vm.SessionTree.MultiSelection.Count > 1)
+        {
+            // Klick auf einen markierten Eintrag: Auswahl bleibt, damit man sie gemeinsam ziehen kann. Erst beim Loslassen
+            // ohne Ziehen gilt der Klick nur diesem Eintrag (wie im Explorer).
+            _clearMultiOnRelease = true;
+        }
         else if (_vm.SessionTree.MultiSelection.Count > 0)
         {
             _vm.SessionTree.ClearMultiSelection();
         }
     }
+
+    private bool _clearMultiOnRelease;
+
+    private void OnTreePreviewLeftUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_clearMultiOnRelease) return;
+        _clearMultiOnRelease = false;
+        _vm.SessionTree.ClearMultiSelection();
+    }
+
+    // ---- Verschieben per Tastatur und Menü ----
+
+    /// <summary>Was Ausschneiden/Alt+↑↓ betrifft: die Mehrfachauswahl, sonst der markierte Eintrag.</summary>
+    private IReadOnlyList<TreeItemViewModel> TreeMoveSet() =>
+        _vm.SessionTree.SelectedItem is { } item ? _vm.SessionTree.MoveSet(item)
+        : _vm.SessionTree.MultiSelection is { Count: > 0 } multi ? multi : [];
+
+    private void CutTreeSelection()
+    {
+        var items = TreeMoveSet().Where(i => !i.IsTeam).ToList();
+        if (items.Count == 0) return;
+        _vm.StatusText = _vm.SessionTree.Cut(items)
+            ? $"Cut {(items.Count == 1 ? $"“{items[0].Name}”" : $"{items.Count} entries")} – select a folder and press Ctrl+V to move {(items.Count == 1 ? "it" : "them")} there (Esc cancels)"
+            : "Read-only library entries cannot be moved.";
+    }
+
+    private void PasteTreeSelection()
+    {
+        if (!_vm.SessionTree.HasCut) return;
+        var target = _vm.SessionTree.SelectedItem;
+        var moved = _vm.SessionTree.CutItems.ToList();
+        if (_vm.SessionTree.Paste(target)) Behaviors.TreeDragDrop.FocusItem(SessionTreeView, moved[0]);
+        else _vm.StatusText = "Cannot paste here (into itself or into a read-only library).";
+    }
+
+    private void NudgeTreeSelection(bool up)
+    {
+        var items = TreeMoveSet();
+        if (items.Count == 0) return;
+        if (up ? _vm.SessionTree.MoveUp(items) : _vm.SessionTree.MoveDown(items))
+            Behaviors.TreeDragDrop.FocusItem(SessionTreeView, items.Contains(_vm.SessionTree.SelectedItem!) ? _vm.SessionTree.SelectedItem! : items[0]);
+    }
+
+    private void OnMenuCut(object sender, RoutedEventArgs e) => CutTreeSelection();
+    private void OnMenuPaste(object sender, RoutedEventArgs e) => PasteTreeSelection();
 
     /// <summary>Nur sinnvolle Einträge zeigen: Verbindung, Ordner, Team-Ordner oder leere Fläche.</summary>
     private void OnTreeContextMenuOpening(object sender, ContextMenuEventArgs e)
@@ -419,6 +475,12 @@ public partial class MainWindow : FluentWindow
         MenuRename.Visibility = Show(isConnection || isFolder);
         MenuDuplicate.Visibility = Show(isConnection || isFolder);
         MenuDelete.Visibility = Show(isConnection || isFolder);
+        MenuCut.Visibility = Show(isConnection || isFolder);
+        MenuCut.Header = multi > 1 && item is { IsMultiSelected: true } ? $"Cut {multi} selected (to move)" : "Cut (to move)";
+        var cut = _vm.SessionTree.CutItems.Count;
+        MenuPaste.Visibility = Show(_vm.SessionTree.CanPaste(item));
+        MenuPaste.Header = (cut == 1 ? $"Paste “{_vm.SessionTree.CutItems[0].Name}”" : $"Paste {cut} entries")
+                           + (item is null ? " at the top level" : item.IsFolder ? $" into “{item.Name}”" : " here");
         MenuTeamSync.Visibility = Show(isTeamRoot);
         MenuTeamPassword.Visibility = Show(isTeamRoot);
         MenuTeamDiscard.Visibility = Show(isTeamRoot);
@@ -455,7 +517,16 @@ public partial class MainWindow : FluentWindow
 
     private void OnTreeKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _vm.SessionTree.HasCut) { _vm.SessionTree.ClearCut(); _vm.StatusText = "Move cancelled."; e.Handled = true; return; }
         if (e.Key == Key.Escape && _vm.SessionTree.MultiSelection.Count > 0) { _vm.SessionTree.ClearMultiSelection(); e.Handled = true; return; }
+        if (e.Key == Key.X && Keyboard.Modifiers == ModifierKeys.Control) { CutTreeSelection(); e.Handled = true; return; }
+        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control) { PasteTreeSelection(); e.Handled = true; return; }
+        if (e.Key == Key.System && Keyboard.Modifiers == ModifierKeys.Alt && e.SystemKey is Key.Up or Key.Down)
+        {
+            NudgeTreeSelection(e.SystemKey == Key.Up);
+            e.Handled = true;
+            return;
+        }
         var item = _vm.SessionTree.SelectedItem;
         if (item is null) return;
         switch (e.Key)

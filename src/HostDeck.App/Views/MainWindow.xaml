@@ -197,7 +197,7 @@
                               SelectedItemChanged="OnTreeSelectedItemChanged" MouseDoubleClick="OnTreeDoubleClick"
                               KeyDown="OnTreeKeyDown" MouseLeftButtonDown="OnTreeEmptyAreaClick"
                               PreviewMouseRightButtonDown="OnTreeRightClick" ContextMenuOpening="OnTreeContextMenuOpening"
-                              PreviewMouseLeftButtonDown="OnTreePreviewLeftClick"
+                              PreviewMouseLeftButtonDown="OnTreePreviewLeftClick" PreviewMouseLeftButtonUp="OnTreePreviewLeftUp"
                               Background="Transparent" BorderThickness="0"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
                         <TreeView.ItemContainerStyle>
@@ -223,6 +223,8 @@
                                 <MenuItem x:Name="MenuProperties" Header="Properties …" InputGestureText="F4" Click="OnMenuEdit" />
                                 <MenuItem x:Name="MenuRename" Header="Rename" InputGestureText="F2" Click="OnMenuRename" />
                                 <MenuItem x:Name="MenuDuplicate" Header="Duplicate" InputGestureText="Ctrl+D" Click="OnMenuDuplicate" />
+                                <MenuItem x:Name="MenuCut" Header="Cut (to move)" InputGestureText="Ctrl+X" Click="OnMenuCut" />
+                                <MenuItem x:Name="MenuPaste" Header="Paste here" InputGestureText="Ctrl+V" Click="OnMenuPaste" FontWeight="SemiBold" />
                                 <MenuItem x:Name="MenuDelete" Header="Delete" InputGestureText="Del" Click="OnMenuDelete" />
                                 <MenuItem x:Name="MenuTeamSync" Header="Sync libraries" InputGestureText="Ctrl+S" Command="{Binding SyncTeamCommand}" />
                                 <MenuItem x:Name="MenuTeamDiscard" Header="Discard unsaved changes …" Command="{Binding DiscardTeamChangesCommand}" />
@@ -249,6 +251,9 @@
                                 </StackPanel>
                                 </Border>
                                 <HierarchicalDataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsCut}" Value="True">
+                                        <Setter TargetName="MultiBox" Property="Opacity" Value="0.45" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
                                         <Setter TargetName="MultiBox" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
                                         <Setter TargetName="NameText" Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />

@@ -34,6 +34,7 @@ public sealed partial class MainViewModel : ObservableObject
         _currentTheme = Settings.Theme;
         _isDeviceUnlockEnabled = store.HasDeviceUnlock;
         SessionTree.Changed += (_, _) => Persist();
+        SessionTree.Moved += OnTreeItemsMoved;
         SessionTree.IsLocked = IsReadOnlyTeamNode;
         SessionTree.IsLockedDestination = IsReadOnlyTeamDestination;
         FocusedWorkspace = Workspace;
@@ -895,6 +896,15 @@ public sealed partial class MainViewModel : ObservableObject
     /// Eigenschaften mehrerer Verbindungen auf einmal: Der Dialog zeigt die Werte der ersten, übernommen werden nur die
     /// geänderten Felder – z. B. „Protokoll/Port“, „alle auf geerbt“, Login, RDP-Optionen. Name und Adresse bleiben je Eintrag.
     /// </summary>
+    private void OnTreeItemsMoved(IReadOnlyList<TreeItemViewModel> items, TreeItemViewModel? folder)
+    {
+        var what = items.Count == 1 ? $"“{items[0].Name}”" : $"{items.Count} entries";
+        StatusText = $"Moved {what} to {(folder is null ? "the top level" : $"“{folder.Name}”")} – Ctrl+Z to undo";
+        // Offene Sitzungen laufen weiter; ihr Tab-Tooltip zeigt den neuen Pfad
+        foreach (var tab in AllWorkspaces.SelectMany(w => w.AllTabs)) tab.NotifyPathChanged();
+        Reachability?.Invalidate();
+    }
+
     private void EditMany(IReadOnlyList<TreeItemViewModel> selection)
     {
         var items = selection.Where(i => i.Node is ConnectionNode && !IsReadOnlyTeamNode(i.Node)).ToList();

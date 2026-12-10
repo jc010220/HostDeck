@@ -35,33 +35,35 @@ internal static class FocusRecovery
     }
 
     /// <summary>
-    /// Liegt der Tastaturfokus in einer RDP-Sitzung? Das RDP-Steuerelement sitzt in einem WinForms-Host (Fensterklasse
-    /// „WindowsForms10.…“) – Terminals und Webseiten (WebView2, „Chrome_…“) dagegen nicht.
+    /// Tastatur aus einer eingebetteten Sitzung (RDP, Terminal …) zurück an HostDeck – die Sitzung bleibt offen.
+    /// Das Fenster ist hier sicher vorne (Strg+Alt kam aus ihm); WPFs <see cref="Window.IsActive"/> meldet es bei
+    /// fokussierter RDP-Sitzung aber oft als inaktiv – darum hier nicht darauf verlassen.
     /// </summary>
-    public static bool FocusInRdpSession(Window? window)
+    public static bool Release(Window window) => Reclaim(window, foreground: true);
+
+    /// <summary>Fensterklassen von Fokus bis Hauptfenster – nur für das Protokoll (keine Inhalte).</summary>
+    public static string DescribeFocus(Window window)
     {
-        if (window is null) return false;
         var hwnd = new WindowInteropHelper(window).Handle;
         var focused = CurrentFocus();
-        if (hwnd == IntPtr.Zero || focused == IntPtr.Zero || focused == hwnd || !IsChild(hwnd, focused)) return false;
+        if (focused == IntPtr.Zero) return "none";
+        if (focused == hwnd) return "HostDeck";
+        var names = new List<string>();
         var name = new System.Text.StringBuilder(256);
-        for (var h = focused; h != IntPtr.Zero && h != hwnd; h = GetParent(h))
+        for (var h = focused; h != IntPtr.Zero && h != hwnd && names.Count < 8; h = GetParent(h))
         {
             name.Clear();
-            if (GetClassName(h, name, name.Capacity) > 0 && name.ToString().StartsWith("WindowsForms10.", StringComparison.Ordinal)) return true;
+            names.Add(GetClassName(h, name, name.Capacity) > 0 ? name.ToString() : "?");
         }
-        return false;
+        return string.Join(" < ", names) + (IsChild(hwnd, focused) ? "" : " (not inside this window)");
     }
 
-    /// <summary>Tastatur aus einer eingebetteten Sitzung (RDP …) zurück an HostDeck – die Sitzung bleibt offen.</summary>
-    public static bool Release(Window window) => Reclaim(window);
-
-    private static bool Reclaim(Window window)
+    private static bool Reclaim(Window window, bool foreground = false)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return false;
         var focused = CurrentFocus();
-        var lost = focused == IntPtr.Zero && window.IsActive;
+        var lost = focused == IntPtr.Zero && (window.IsActive || foreground);
         var embedded = focused != IntPtr.Zero && focused != hwnd && IsChild(hwnd, focused);
         if (!lost && !embedded) return false;      // WPF hat den Fokus bereits bzw. anderes Programm aktiv
 

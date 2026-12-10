@@ -55,6 +55,8 @@ public sealed partial class TreeItemViewModel : ObservableObject
     [ObservableProperty] private string _subtitle = "";
     /// <summary>Teil einer Mehrfachauswahl (Strg/Umschalt+Klick).</summary>
     [ObservableProperty] private bool _isMultiSelected;
+    /// <summary>Ausgeschnitten (Strg+X) – wird blass angezeigt, bis er eingefügt wird.</summary>
+    [ObservableProperty] private bool _isCut;
 
     partial void OnIsExpandedChanged(bool value)
     {
@@ -79,7 +81,7 @@ public sealed partial class TreeItemViewModel : ObservableObject
         foreach (var child in Children) child.RefreshDisplay();
     }
 
-    private void RefreshSelf()
+    internal void RefreshSelf()
     {
         var s = SettingsResolver.Resolve(Node);
         Protocol = s.Protocol ?? ProtocolKind.Rdp;
@@ -228,24 +230,85 @@ public sealed partial class SessionTreeViewModel : ObservableObject
     public Func<FolderNode, bool>? IsLockedDestination { get; set; }
 
     public bool CanMove(TreeItemViewModel source, TreeItemViewModel? target, DropPosition position)
+        => CanMove([source], target, position);
+
+    /// <summary>Verschiebt im Modell und im ViewModel; liefert false, wenn unzulässig.</summary>
+    public bool Move(TreeItemViewModel source, TreeItemViewModel? target, DropPosition position)
+        => Move([source], target, position);
+
+    /// <summary>
+    /// Was beim Ziehen bzw. Ausschneiden von <paramref name="pressed"/> mitgeht: die ganze Mehrfachauswahl, wenn der Eintrag
+    /// dazugehört, sonst nur er selbst. Einträge, deren Ordner ebenfalls markiert ist, gehen mit dem Ordner (nicht doppelt).
+    /// Reihenfolge wie im Baum, damit die verschobenen Einträge ihre Reihenfolge behalten.
+    /// </summary>
+    public IReadOnlyList<TreeItemViewModel> MoveSet(TreeItemViewModel pressed)
     {
-        if (IsLocked?.Invoke(source.Node) == true) return false;
+        if (!pressed.IsMultiSelected) return [pressed];
+        var selected = AllItems.Where(i => i.IsMultiSelected).ToList();
+        return selected.Where(i => !selected.Any(other => other != i && other.IsAncestorOf(i))).ToList();
+    }
+
+    public bool CanMove(IReadOnlyList<TreeItemViewModel> sources, TreeItemViewModel? target, DropPosition position)
+    {
+        if (sources.Count == 0) return false;
         if (target is not null && IsLockedDestination is { } lockedDestination)
         {
             var destination = position == DropPosition.Into ? target.Node as FolderNode : target.Node.Parent;
             if (destination is not null && lockedDestination(destination)) return false;
         }
-        if (target is null) return true; // auf leere Fläche ⇒ ans Ende der obersten Ebene
-        if (source == target) return false;
-        if (source.IsAncestorOf(target)) return false; // Ordner nicht in eigenen Unterordner
-        return position != DropPosition.Into || target.IsFolder;
+        foreach (var source in sources)
+        {
+            if (IsLocked?.Invoke(source.Node) == true) return false;
+            if (target is null) continue; // auf leere Fläche ⇒ ans Ende der obersten Ebene
+            if (source == target || source.IsAncestorOf(target)) return false; // Ordner nicht in sich selbst
+        }
+        if (target is null) return true;
+        if (position == DropPosition.Into && !target.IsFolder) return false;
+        // Einzelner Eintrag auf seinen jetzigen Platz ⇒ nichts zu tun (kein „verschoben“, kein Rückgängig-Schritt)
+        return !(sources.Count == 1 && WouldStayInPlace(sources[0], target, position));
     }
 
-    /// <summary>Verschiebt im Modell und im ViewModel; liefert false, wenn unzulässig.</summary>
-    public bool Move(TreeItemViewModel source, TreeItemViewModel? target, DropPosition position)
+    private bool WouldStayInPlace(TreeItemViewModel source, TreeItemViewModel target, DropPosition position)
     {
-        if (!CanMove(source, target, position)) return false;
+        if (position == DropPosition.Into) return source.Parent == target && target.Children.LastOrDefault() == source;
+        if (source.Parent != target.Parent) return false;
+        var siblings = SiblingsOf(target);
+        var delta = siblings.IndexOf(source) - siblings.IndexOf(target);
+        return position == DropPosition.Before ? delta == -1 : delta == 1;
+    }
 
+    /// <summary>
+    /// Verschiebt einen oder mehrere Einträge gemeinsam (in ihrer Baum-Reihenfolge) vor/hinter/in das Ziel – ein einziger
+    /// Speicher- bzw. Rückgängig-Schritt. Offene Sitzungen der Einträge laufen weiter.
+    /// </summary>
+    public bool Move(IReadOnlyList<TreeItemViewModel> sources, TreeItemViewModel? target, DropPosition position)
+    {
+        if (!CanMove(sources, target, position)) return false;
+        var oldParents = sources.Select(s => s.Parent).Distinct().ToList();
+        var anchor = target;
+        var anchorPosition = position;
+        foreach (var source in sources)
+        {
+            MoveOne(source, anchor, anchorPosition);
+            // Die folgenden Einträge kommen direkt dahinter (bei „davor“ bleibt das Ziel der Anker: jeder rückt davor ein)
+            if (position == DropPosition.After) anchor = source;
+        }
+
+        var newParent = sources[0].Parent;
+        if (newParent is not null) newParent.IsExpanded = true;
+        foreach (var source in sources) source.RefreshDisplay();
+        foreach (var folder in oldParents.Append(newParent).Distinct().OfType<TreeItemViewModel>()) folder.RefreshSelf();
+        ApplyFilter();
+        NotifyChanged();
+        Moved?.Invoke(sources, newParent);
+        return true;
+    }
+
+    /// <summary>Nach dem Verschieben (für Statuszeile und offene Tabs).</summary>
+    public event Action<IReadOnlyList<TreeItemViewModel>, TreeItemViewModel?>? Moved;
+
+    private void MoveOne(TreeItemViewModel source, TreeItemViewModel? target, DropPosition position)
+    {
         TreeItemViewModel? newParent;
         int index;
         if (target is null)
@@ -276,12 +339,66 @@ public sealed partial class SessionTreeViewModel : ObservableObject
 
         var parentFolder = (FolderNode?)newParent?.Node ?? _tree.Root;
         parentFolder.Insert(index, source.Node);
+    }
 
-        if (newParent is not null) newParent.IsExpanded = true;
-        source.RefreshDisplay();
-        ApplyFilter();
-        NotifyChanged();
+    // ---- Tastatur: Alt+↑/↓ verschiebt die Auswahl um eine Position --------------------------------
+
+    public bool MoveUp(IReadOnlyList<TreeItemViewModel> items) => Nudge(items, -1);
+    public bool MoveDown(IReadOnlyList<TreeItemViewModel> items) => Nudge(items, +1);
+
+    private bool Nudge(IReadOnlyList<TreeItemViewModel> items, int direction)
+    {
+        if (items.Count == 0) return false;
+        // Nur innerhalb eines Ordners (über Ordnergrenzen hinweg: ziehen oder Ausschneiden/Einfügen)
+        var parent = items[0].Parent;
+        if (items.Any(i => i.Parent != parent)) return false;
+        var siblings = SiblingsOf(items[0]);
+        var indexes = items.Select(i => siblings.IndexOf(i)).Order().ToList();
+        var neighbourIndex = direction < 0 ? indexes[0] - 1 : indexes[^1] + 1;
+        if (neighbourIndex < 0 || neighbourIndex >= siblings.Count) return false;
+        var neighbour = siblings[neighbourIndex];
+        var ordered = indexes.Select(i => siblings[i]).ToList();
+        return Move(ordered, neighbour, direction < 0 ? DropPosition.Before : DropPosition.After);
+    }
+
+    // ---- Ausschneiden / Einfügen (Strg+X, Strg+V) -------------------------------------------------
+
+    private List<TreeItemViewModel> _cut = [];
+    public IReadOnlyList<TreeItemViewModel> CutItems => _cut;
+    public bool HasCut => _cut.Count > 0;
+
+    public bool Cut(IReadOnlyList<TreeItemViewModel> items)
+    {
+        if (items.Count == 0 || items.Any(i => IsLocked?.Invoke(i.Node) == true)) return false;
+        ClearCut();
+        _cut = [.. items];
+        foreach (var i in _cut) i.IsCut = true;
+        OnPropertyChanged(nameof(HasCut));
         return true;
+    }
+
+    public void ClearCut()
+    {
+        foreach (var i in _cut) i.IsCut = false;
+        _cut = [];
+        OnPropertyChanged(nameof(HasCut));
+    }
+
+    /// <summary>Einfügen: in einen markierten Ordner hinein, neben eine markierte Verbindung, ohne Auswahl ans Ende.</summary>
+    private static DropPosition PastePosition(TreeItemViewModel? target) => target is { IsFolder: true } ? DropPosition.Into : DropPosition.After;
+
+    public bool CanPaste(TreeItemViewModel? target)
+    {
+        var live = _cut.Where(i => AllItems.Contains(i)).ToList(); // inzwischen gelöschte nicht mehr
+        return live.Count > 0 && (target is null || !live.Contains(target)) && CanMove(live, target, PastePosition(target));
+    }
+
+    public bool Paste(TreeItemViewModel? target)
+    {
+        if (!CanPaste(target)) return false;
+        var items = _cut.Where(i => AllItems.Contains(i)).ToList();
+        ClearCut();
+        return Move(items, target, PastePosition(target));
     }
 
     private ObservableCollection<TreeItemViewModel> SiblingsOf(TreeItemViewModel item) => item.Parent?.Children ?? Items;

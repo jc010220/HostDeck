@@ -41,6 +41,7 @@ public sealed class TelnetSession : ITerminalBackend
     private CancellationTokenSource? _cts;
     private uint _columns = 120, _rows = 32;
     private bool _sentUser, _sentPassword;
+    private DateTime _lastLineSent = DateTime.MinValue;
     private DateTime _loginDeadline;
 
     public TelnetSession(string host, int port, bool raw = false, string? username = null, string? password = null)
@@ -81,11 +82,14 @@ public sealed class TelnetSession : ITerminalBackend
             throw;
         }
 
+        var stream = client.GetStream();
+        var cts = new CancellationTokenSource();
         _client = client;
-        _stream = client.GetStream();
-        _cts = new CancellationTokenSource();
+        _stream = stream;
+        _cts = cts;
         _loginDeadline = DateTime.UtcNow.AddSeconds(30);
-        _ = Task.Run(() => ReadLoopAsync(_cts.Token));
+        // Stream und Token als lokale Werte: DisposeAsync setzt die Felder parallel auf null
+        _ = Task.Run(() => ReadLoopAsync(stream, cts.Token));
 
         if (!_raw)
         {
@@ -95,7 +99,7 @@ public sealed class TelnetSession : ITerminalBackend
         }
     }
 
-    private async Task ReadLoopAsync(CancellationToken ct)
+    private async Task ReadLoopAsync(NetworkStream stream, CancellationToken ct)
     {
         var buffer = new byte[16 * 1024];
         string? reason = null;
@@ -103,8 +107,15 @@ public sealed class TelnetSession : ITerminalBackend
         {
             while (!ct.IsCancellationRequested)
             {
-                var n = await _stream!.ReadAsync(buffer, ct).ConfigureAwait(false);
-                if (n == 0) break;
+                var n = await stream.ReadAsync(buffer, ct).ConfigureAwait(false);
+                if (n == 0)
+                {
+                    // Gegenstelle hat die Verbindung beendet. Nur direkt nach einer eigenen Eingabe (exit/logout) gilt das
+                    // als reguläres Ende (Tab darf sich schließen); sonst Grund melden – z. B. Konsolenserver, die eine
+                    // zweite Verbindung annehmen und dafür die laufende trennen, oder WLAN-Abbrüche.
+                    if (DateTime.UtcNow - _lastLineSent > TimeSpan.FromSeconds(5)) reason = "the server closed the connection";
+                    break;
+                }
                 var data = _raw ? buffer.AsSpan(0, n).ToArray() : await ProcessTelnetAsync(buffer, n).ConfigureAwait(false);
                 if (data.Length == 0) continue;
 
@@ -116,7 +127,14 @@ public sealed class TelnetSession : ITerminalBackend
             }
         }
         catch (OperationCanceledException) { return; }
-        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { reason = ex.Message; }
+        catch (Exception ex)
+        {
+            if (ct.IsCancellationRequested) return; // Tab geschlossen
+            // Jeder Fehler beendet die Sitzung sichtbar – nie eine scheinbar verbundene, aber tote Sitzung
+            reason = ex is IOException or SocketException or ObjectDisposedException
+                ? ex.InnerException?.Message ?? ex.Message
+                : $"internal error ({ex.GetType().Name}: {ex.Message})";
+        }
         Closed?.Invoke(reason);
     }
 
@@ -247,6 +265,7 @@ public sealed class TelnetSession : ITerminalBackend
     public void SendInput(string text)
     {
         if (_stream is null || text.Length == 0) return;
+        if (text.Contains('\r') || text.Contains('\n')) _lastLineSent = DateTime.UtcNow;
         var bytes = Encoding.UTF8.GetBytes(text);
         if (!_raw)
         {
@@ -272,10 +291,15 @@ public sealed class TelnetSession : ITerminalBackend
 
     private async Task WriteAsync(byte[] data)
     {
-        if (_stream is null) return;
         await _writeLock.WaitAsync().ConfigureAwait(false);
-        try { await _stream.WriteAsync(data).ConfigureAwait(false); }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        try
+        {
+            if (_stream is { } stream) await stream.WriteAsync(data).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Lesen meldet den Abbruch
+        }
         finally { _writeLock.Release(); }
     }
 

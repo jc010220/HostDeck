@@ -554,7 +554,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         await StartTeamLibraryAsync();
 
-        Reachability = new ReachabilityMonitor(SessionTree, () => Settings.ShowReachability && !IsImporting && !IsLocked, SynchronizationContext.Current);
+        Reachability = new ReachabilityMonitor(SessionTree, () => Settings.ShowReachability && !IsImporting && !IsLocked, SynchronizationContext.Current,
+            id => AllWorkspaces.SelectMany(w => w.AllTabs).Any(t => t.Connection.Id == id && t.State is SessionState.Connected or SessionState.Connecting));
         Reachability.Start();
 
         if (!Settings.FirstRunImportOffered && !SessionTree.Tree.Root.Children.Any()

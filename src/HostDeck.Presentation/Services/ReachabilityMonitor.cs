@@ -11,7 +11,12 @@ public enum Reachability { Unknown, Checking, Online, Offline }
 /// Online-Status im Baum: TCP-Verbindungsaufbau zum Dienst-Port (kein ICMP, kein Portscan) – nur für sichtbare
 /// Verbindungen in aufgeklappten Ordnern, höchstens alle <see cref="Interval"/>, begrenzt parallel.
 /// </summary>
-public sealed class ReachabilityMonitor(SessionTreeViewModel tree, Func<bool> enabled, SynchronizationContext? ui) : IDisposable
+/// <remarks>
+/// Einträge mit offener Sitzung werden nie geprüft: Konsolenserver (AirConsole, ser2net, Terminalserver) nehmen oft nur
+/// eine Verbindung je Port an und trennen beim Prüf-Verbindungsaufbau die laufende Sitzung.
+/// </remarks>
+public sealed class ReachabilityMonitor(SessionTreeViewModel tree, Func<bool> enabled, SynchronizationContext? ui,
+    Func<Guid, bool>? hasOpenSession = null) : IDisposable
 {
     private readonly CancellationTokenSource _cts = new();
     private readonly Dictionary<Guid, DateTime> _lastChecked = [];
@@ -43,8 +48,18 @@ public sealed class ReachabilityMonitor(SessionTreeViewModel tree, Func<bool> en
         var now = DateTime.UtcNow;
         // Baum-Sammlungen gehören dem UI-Thread ⇒ dort einen Schnappschuss ziehen
         List<TreeItemViewModel> visible = [];
-        if (ui is null || SynchronizationContext.Current == ui) visible = VisibleConnections().ToList();
-        else ui.Send(_ => visible = VisibleConnections().ToList(), null);
+        void Snapshot()
+        {
+            visible = VisibleConnections().ToList();
+            if (hasOpenSession is null) return;
+            foreach (var busy in visible.Where(i => hasOpenSession(i.Node.Id)).ToList())
+            {
+                busy.Reachability = Reachability.Online; // die offene Sitzung beweist es – kein zweiter Verbindungsaufbau
+                visible.Remove(busy);
+            }
+        }
+        if (ui is null || SynchronizationContext.Current == ui) Snapshot();
+        else ui.Send(_ => Snapshot(), null);
         List<TreeItemViewModel> due;
         lock (_lastChecked)
         {

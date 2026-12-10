@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.4
+
+- **Console servers over Telnet (e.g. AirConsole, ser2net):** the online status in the connection list no longer
+  connects to an entry that has an open session. Console servers often accept only one connection per port and dropped
+  the running session when the check connected (every two minutes while the entry was visible).
+- **Telnet/Raw:** if the server closes the connection without a preceding `exit`, the tab stays open and shows the
+  reason instead of closing as if you had logged out; unexpected errors end the session visibly instead of leaving a
+  dead, seemingly connected tab.
+
 ## 1.2.3
 
 Fixes from a code review (Windows and Linux):

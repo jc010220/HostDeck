@@ -251,7 +251,8 @@ public class MainViewModelTests
         }
         public void ShowInfo(string title, string message) { }
         public void ShowError(string title, string message) => Errors.Add(message);
-        public bool Confirm(string title, string message) { ConfirmCalls++; return ConfirmAnswer; }
+        public List<string> ConfirmTitles = [];
+        public bool Confirm(string title, string message) { ConfirmCalls++; ConfirmTitles.Add(title); return ConfirmAnswer; }
         public (string Current, string New)? AskChangeMasterPassword() => PasswordChange;
         public HostKeyDecision HostKeyAnswer = HostKeyDecision.AcceptAndSave;
         public ConcurrentQueue<HostKeyInfo> HostKeyPrompts = new();
@@ -287,7 +288,19 @@ public class MainViewModelTests
         public string Location { get; set; } = "memory";
         public ConnectionTree Load() => LoadFailure is null ? Saved : throw LoadFailure;
         public int LastSavedCount;
-        public void Save(ConnectionTree tree) { Saved = tree; SaveCount++; LastSavedCount = tree.Connections.Count(); }
+        public void Save(ConnectionTree tree) { Saved = tree; SaveCount++; LastSavedCount = tree.Connections.Count(); LastSavedCredentials = tree.Vault.Count; }
+        public int LastSavedCredentials;
+        public int RebuildCount;
+        public Exception? RebuildFailure;
+        public void Rebuild(ConnectionTree tree)
+        {
+            if (RebuildFailure is not null) throw RebuildFailure;
+            RebuildCount++;
+            LoadFailure = null; // neue Datei ist lesbar
+            Save(tree);
+        }
+        public int CountCredentials() => LastSavedCredentials;
+        public Exception? BackupFailure;
         public bool HasDeviceUnlock { get; private set; }
         public bool DeviceUnlockSupported => true;
         public void SetDeviceUnlock(bool enabled) => HasDeviceUnlock = enabled;
@@ -299,7 +312,7 @@ public class MainViewModelTests
         public readonly Dictionary<string, string> Documents = new();
         public string? ReadDocument(string name) => Documents.GetValueOrDefault(name);
         public List<string> Backups = [];
-        public string Backup(string targetDirectory) { Backups.Add(targetDirectory); return Path.Combine(targetDirectory, "backup.hdk"); }
+        public string Backup(string targetDirectory) { if (BackupFailure is not null) throw BackupFailure; Backups.Add(targetDirectory); return Path.Combine(targetDirectory, "backup.hdk"); }
         public string BackupTo(string targetFile) { Backups.Add(targetFile); return targetFile; }
         public int CountConnections() => LastSavedCount; // wie die echte DB: Stand des letzten Speicherns
         public Exception? LoadFailure;

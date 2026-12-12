@@ -24,6 +24,12 @@ public sealed record FreeRdpOptions
 /// </summary>
 public static class FreeRdpArguments
 {
+    /// <summary>Hinweis für die Anzeige, wenn eine Einstellung unter Linux bewusst nicht umgesetzt wird; sonst <c>null</c>.</summary>
+    public static string? DriveNotice(RdpPlan plan) =>
+        plan.RedirectDriveLetters.Count > 0
+            ? $"Drive redirection of {string.Join(", ", plan.RedirectDriveLetters.Select(d => d + ":"))} is not available on Linux – no folder is shared."
+            : null;
+
     public static IReadOnlyList<string> Build(RdpPlan plan, FreeRdpOptions options)
     {
         ArgumentNullException.ThrowIfNull(plan);
@@ -100,7 +106,9 @@ public static class FreeRdpArguments
 
         // ---- Umleitungen ----
         args.Add(Flag("RedirectClipboard") ? "+clipboard" : "-clipboard");
-        if ((Flag("RedirectDrives") || plan.RedirectDriveLetters.Count > 0) && !string.IsNullOrEmpty(options.HomeDirectory))
+        // Nur „alle/lokale Laufwerke“ gibt unter Linux den Benutzerordner frei. Eine Auswahl einzelner Windows-Laufwerks-
+        // buchstaben hat unter Linux keine Entsprechung und wird NICHT zur Freigabe des ganzen Benutzerordners ausgeweitet (HD-06).
+        if (Flag("RedirectDrives") && !string.IsNullOrEmpty(options.HomeDirectory))
             args.Add($"/drive:home,{options.HomeDirectory}");
         if (Flag("RedirectPrinters")) args.Add("/printer");
         if (Flag("RedirectSmartCards")) args.Add("/smartcard");

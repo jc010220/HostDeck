@@ -83,6 +83,7 @@ public static class TreeMerge
         var conflicts = new List<MergeConflict>();
         var notes = new List<string>();
         var chosen = new Dictionary<Guid, Pick>();
+        var unresolved = new Dictionary<Guid, BaseEntry?>();
         int localChanges = 0, remoteChanges = 0;
 
         foreach (var id in local.Keys.Union(remote.Keys).Union(baseline.Keys))
@@ -100,7 +101,10 @@ public static class TreeMerge
                 if (!changedR) { chosen[id] = new(l, l); localChanges++; continue; }
 
                 conflicts.Add(new MergeConflict(id, l.Path, "changed differently by you and in the file"));
-                if (resolution == MergeConflictResolution.KeepMine) { chosen[id] = new(l, l); localChanges++; }
+                // KeepMine: lokal bleibt meine Version, die Basis aber beim alten Stand – sonst sähe die nächste Synchronisation
+                // meine Version als gewöhnliche lokale Änderung und überschriebe die fremde Änderung ohne Rückfrage (HD-05).
+                // Erst ein tatsächliches Schreiben (bewusste Entscheidung) setzt die Basis neu (Snapshot nach dem Schreiben).
+                if (resolution == MergeConflictResolution.KeepMine) { chosen[id] = new(l, l); localChanges++; unresolved[id] = b; }
                 else { chosen[id] = new(r, l); remoteChanges++; }
             }
             else if (l is not null) // fehlt in der Datei
@@ -204,10 +208,17 @@ public static class TreeMerge
         }
         Build(null, topLevel.Add);
 
+        var newBase = remote.ToDictionary(kv => kv.Key, kv => new BaseEntry(kv.Value.ParentId, kv.Value.Fingerprint));
+        foreach (var (id, oldBase) in unresolved)
+        {
+            if (oldBase is null) newBase.Remove(id);
+            else newBase[id] = oldBase;
+        }
+
         return new MergeResult
         {
             Children = topLevel,
-            NewBase = remote.ToDictionary(kv => kv.Key, kv => new BaseEntry(kv.Value.ParentId, kv.Value.Fingerprint)),
+            NewBase = newBase,
             Conflicts = conflicts,
             LocalChanges = localChanges,
             RemoteChanges = remoteChanges,

@@ -179,6 +179,12 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     {
         if (_tab.State is SessionState.Connecting or SessionState.Connected) return;
         await DisposeSessionAsync();
+        if (_tab.PrepareConnect() is { } blocked)
+        {
+            SetState(SessionState.Failed);
+            WriteStatus(blocked);
+            return;
+        }
         OpenLogOnce();
         var cts = new CancellationTokenSource();
         _connectCts = cts;

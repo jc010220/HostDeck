@@ -34,8 +34,12 @@ public sealed partial class RdpSessionViewModel(SessionTabViewModel tab) : Obser
     public event EventHandler? FullScreenRequested;
 
     /// <exception cref="RdpPlanException">Unvollständige Verbindung (z. B. kein Hostname).</exception>
-    public RdpPlan CreatePlan(int dpiScalePercent) =>
-        RdpPlanBuilder.Build(Tab.Connection, Tab.Settings, Tab.Credentials, dpiScalePercent);
+    /// <remarks>Wird vor jedem Verbindungsaufbau aufgerufen ⇒ Einstellungen/Zugangsdaten werden dabei neu aufgelöst (HD-02).</remarks>
+    public RdpPlan CreatePlan(int dpiScalePercent)
+    {
+        if (Tab.PrepareConnect() is { } blocked) throw new RdpPlanException(blocked);
+        return RdpPlanBuilder.Build(Tab.Connection, Tab.Settings, Tab.Credentials, dpiScalePercent);
+    }
 
     [RelayCommand] private void Connect() => ConnectRequested?.Invoke(this, EventArgs.Empty);
     [RelayCommand] private void Disconnect() => DisconnectRequested?.Invoke(this, EventArgs.Empty);

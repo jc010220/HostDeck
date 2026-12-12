@@ -18,6 +18,8 @@ public sealed class StoreAdapter(EncryptedConnectionStore store, IDeviceKeyProte
     public void Save(ConnectionTree tree) { lock (_lock) store.Save(tree); }
 
     public int CountConnections() { lock (_lock) return store.CountConnections(); }
+    public int CountCredentials() { lock (_lock) return store.CountCredentials(); }
+    public void Rebuild(ConnectionTree tree) { lock (_lock) store.Rebuild(tree); }
     public string Backup(string targetDirectory) { lock (_lock) return store.Backup(targetDirectory); }
     public string BackupTo(string targetFile) { lock (_lock) return store.BackupTo(targetFile, overwrite: true); } // Dialog hat Überschreiben bestätigt
     public string? ReadDocument(string name) { lock (_lock) return store.ReadDocument(name); }

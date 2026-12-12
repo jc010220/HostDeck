@@ -28,6 +28,12 @@ public sealed partial class VncSessionViewModel(SessionTabViewModel tab, IDialog
     {
         if (Tab.State is SessionState.Connecting or SessionState.Connected) return;
         await DisposeAsync();
+        if (Tab.PrepareConnect() is { } blocked)
+        {
+            Tab.State = SessionState.Failed;
+            Message = blocked;
+            return;
+        }
         var host = Tab.Connection.Hostname;
         var port = Tab.Settings.Port ?? 5900;
         Tab.State = SessionState.Connecting;

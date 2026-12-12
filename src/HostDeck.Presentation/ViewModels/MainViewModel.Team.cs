@@ -822,6 +822,12 @@ public sealed partial class MainViewModel
                 var info = new List<string>();
                 if (merge.RemoteChanges > 0) info.Add($"{merge.RemoteChanges} change(s) pulled");
                 if (wrote) info.Add($"{merge.LocalChanges} change(s) saved");
+                // Ungelöste Konflikte (Hintergrund/Lesen): lokale Version bleibt, Entscheidung beim nächsten Speichern (HD-05)
+                if (merge.Conflicts.Count > 0 && !(write && interactive))
+                {
+                    info.Add($"{merge.Conflicts.Count} conflict(s) – press Ctrl+S to decide");
+                    AppLog.Info($"Library '{name}': {merge.Conflicts.Count} unresolved conflict(s) kept for the next save.");
+                }
                 UpdateTeamStatus(lib, info.Count > 0 ? string.Join(", ", info) : "up to date");
                 if (interactive && merge.Notes.Count > 0) _dialogs.ShowInfo(name, string.Join("\n", merge.Notes.Take(20)));
                 if (interactive || info.Count > 0) StatusText = $"{name}: " + (info.Count > 0 ? string.Join(", ", info) : "up to date");

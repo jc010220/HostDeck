@@ -14,24 +14,66 @@ public enum SessionState { Disconnected, Connecting, Connected, Failed }
 /// <summary>Eine geöffnete Session (Tab). Die Protokoll-Engine wird in Phase 4 angehängt.</summary>
 public sealed partial class SessionTabViewModel : ObservableObject
 {
-    public SessionTabViewModel(ConnectionNode connection, CredentialVault vault, bool isTransient)
+    /// <param name="liveEntry">Aktueller Stand des Eintrags (gleiche ID) – Team-Sync/Wiederherstellung ersetzen Knoten.</param>
+    /// <param name="vaultForReconnect">Vault für den erneuten Verbindungsaufbau (inkl. Zielbestätigung persönlicher Logins).</param>
+    public SessionTabViewModel(ConnectionNode connection, CredentialVault vault, bool isTransient,
+        Func<ConnectionNode, CredentialVault>? vaultForReconnect = null, Func<ConnectionNode, ConnectionNode?>? liveEntry = null)
     {
         Connection = connection;
         IsTransient = isTransient;
+        _vaultForReconnect = vaultForReconnect ?? (_ => vault);
+        _liveEntry = liveEntry ?? (c => c);
         Settings = SettingsResolver.Resolve(connection);
         Credentials = CredentialResolver.Resolve(connection, vault);
+        Protocol = Settings.Protocol ?? ProtocolKind.Rdp;
         _title = connection.Name;
     }
 
+    private readonly Func<ConnectionNode, CredentialVault> _vaultForReconnect;
+    private readonly Func<ConnectionNode, ConnectionNode?> _liveEntry;
+    private bool _connectedBefore;
+
     public Guid TabId { get; } = Guid.NewGuid();
-    public ConnectionNode Connection { get; }
+    public ConnectionNode Connection { get; private set; }
     /// <summary>Quick-Connect-Session, die (noch) nicht im Baum gespeichert ist.</summary>
     public bool IsTransient { get; }
-    /// <summary>Beim Öffnen aufgelöste effektive Einstellungen (Vererbung + Defaults).</summary>
-    public ConnectionSettings Settings { get; }
-    public ResolvedCredentials Credentials { get; }
+    /// <summary>Effektive Einstellungen (Vererbung + Defaults), aufgelöst beim Öffnen und vor jedem erneuten Verbinden.</summary>
+    public ConnectionSettings Settings { get; private set; }
+    /// <summary>Zugangsdaten passend zu <see cref="Settings"/> – nie aus einem älteren Stand des Eintrags (HD-02).</summary>
+    public ResolvedCredentials Credentials { get; private set; }
 
-    public ProtocolKind Protocol => Settings.Protocol ?? ProtocolKind.Rdp;
+    /// <summary>
+    /// Vor jedem Verbindungsaufbau aufrufen (alle Engines). Beim ersten Mal gilt der Stand vom Öffnen; bei jedem weiteren
+    /// Mal werden Ziel, Einstellungen und Zugangsdaten neu aus dem Eintrag aufgelöst – samt Zielbestätigung für
+    /// persönliche Logins. So gehen nach einer Bearbeitung nie alte Zugangsdaten an ein neues Ziel (HD-02).
+    /// </summary>
+    /// <returns><c>null</c> = verbinden; sonst Grund, warum dieser Tab nicht mehr verbinden kann.</returns>
+    public string? PrepareConnect()
+    {
+        if (!_connectedBefore)
+        {
+            _connectedBefore = true;
+            return null;
+        }
+        var live = _liveEntry(Connection) ?? Connection;
+        var settings = SettingsResolver.Resolve(live);
+        if ((settings.Protocol ?? ProtocolKind.Rdp) != Protocol)
+            return $"The protocol of “{live.Name}” was changed to {(settings.Protocol ?? ProtocolKind.Rdp).DisplayName()} – close this tab and open the entry again.";
+        // Erst Ziel/Einstellungen übernehmen, dann den Vault erfragen: die Zielbestätigung prüft das aktuelle Ziel
+        Connection = live;
+        Settings = settings;
+        Credentials = CredentialResolver.Resolve(live, _vaultForReconnect(live));
+        OnPropertyChanged(nameof(Connection));
+        OnPropertyChanged(nameof(Settings));
+        OnPropertyChanged(nameof(Credentials));
+        OnPropertyChanged(nameof(Endpoint));
+        OnPropertyChanged(nameof(UserDisplay));
+        OnPropertyChanged(nameof(ToolTip));
+        return null;
+    }
+
+    /// <summary>Protokoll beim Öffnen – bestimmt die Engine des Tabs und ändert sich nicht.</summary>
+    public ProtocolKind Protocol { get; }
     public string Endpoint => $"{Connection.Hostname}:{Settings.Port}";
     public string UserDisplay => string.IsNullOrEmpty(Credentials.Domain) ? Credentials.Username : $@"{Credentials.Domain}\{Credentials.Username}";
     public string ToolTip => $"{Connection.Path}\n{Protocol.DisplayName()} → {Endpoint}" + (UserDisplay.Length > 0 ? $"\nUser: {UserDisplay}" : "");
@@ -187,8 +229,20 @@ public sealed partial class WorkspaceViewModel : ObservableObject
 
     public WorkspaceViewModel()
     {
+        // HD-03: Tabwechsel innerhalb des aktiven Bereichs ändert ActiveTab ⇒ abhängige Anzeigen (SFTP-Leiste,
+        // Statusleiste) müssen davon erfahren, nicht nur beim Wechsel des Bereichs.
+        Panes.CollectionChanged += (_, e) =>
+        {
+            foreach (PaneViewModel p in e.OldItems ?? Array.Empty<PaneViewModel>()) p.PropertyChanged -= OnPanePropertyChanged;
+            foreach (PaneViewModel p in e.NewItems ?? Array.Empty<PaneViewModel>()) p.PropertyChanged += OnPanePropertyChanged;
+        };
         Panes.Add(new PaneViewModel(0) { IsActive = true });
         _activePane = Panes[0];
+    }
+
+    private void OnPanePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PaneViewModel.SelectedTab) && sender == ActivePane) OnPropertyChanged(nameof(ActiveTab));
     }
 
     public ObservableCollection<PaneViewModel> Panes { get; } = [];

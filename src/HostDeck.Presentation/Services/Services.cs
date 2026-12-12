@@ -61,6 +61,13 @@ public interface IConnectionStore : IKnownHosts
     string BackupTo(string targetFile);
     /// <summary>Anzahl der aktuell gespeicherten Verbindungen.</summary>
     int CountConnections();
+    /// <summary>Anzahl der aktuell gespeicherten Vault-Einträge.</summary>
+    int CountCredentials();
+    /// <summary>
+    /// Neuaufbau nach einem Ladefehler: in eine neue Datei schreiben, prüfen und atomar austauschen –
+    /// schlägt etwas fehl, bleibt die alte Datenbank unverändert.
+    /// </summary>
+    void Rebuild(ConnectionTree tree);
     void WriteDocument(string name, string json);
 
     bool HasDeviceUnlock { get; }

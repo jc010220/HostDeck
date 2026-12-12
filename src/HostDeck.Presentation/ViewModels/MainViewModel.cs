@@ -47,6 +47,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>SFTP-Browser des aktiven SSH-Tabs (Seitenleiste „SFTP“).</summary>
     [ObservableProperty] private SftpBrowserViewModel? _activeSftp;
     private TerminalSessionViewModel? _sftpSource;
+    /// <summary>Terminal, an das die SFTP-Leiste gerade gebunden ist (für Tests).</summary>
+    internal TerminalSessionViewModel? SftpSource => _sftpSource;
 
     private void UpdateActiveSftp()
     {
@@ -65,8 +67,12 @@ public sealed partial class MainViewModel : ObservableObject
     private SessionTabViewModel CreateTab(ConnectionNode connection, CredentialVault vault, bool transient)
     {
         // Persönliche Vault-Logins nie unbemerkt an ein Ziel senden, das die Team-Datei geändert hat
+        var fullVault = vault;
         if (!transient && !ConfirmTeamTarget(connection, vault)) vault = new CredentialVault();
-        var tab = new SessionTabViewModel(connection, vault, transient);
+        // HD-02: Vor jedem erneuten Verbinden Ziel erneut prüfen (Eintrag kann inzwischen bearbeitet/synchronisiert sein)
+        var tab = new SessionTabViewModel(connection, vault, transient,
+            live => transient || ConfirmTeamTarget(live, fullVault) ? fullVault : new CredentialVault(),
+            stale => transient && stale.Parent is null ? stale : FindConnection(stale.Id) ?? stale);
         tab.ActionRequested += OnTabAction;
         tab.EndedNormally += t =>
         {
@@ -99,6 +105,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
         return tab;
     }
+
+    private ConnectionNode? FindConnection(Guid id) =>
+        SessionTree.Tree.Root.Descendants().OfType<ConnectionNode>().FirstOrDefault(c => c.Id == id);
 
     /// <summary>
     /// Gleiche Verbindung daneben öffnen: Bei nur einem Bereich wird auf „zwei nebeneinander“ umgeschaltet,
@@ -598,12 +607,16 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             // Notbremse: Verschwinden auf einen Schlag mehr als die Hälfte der Verbindungen, vorher sichern.
+            // Auch kleine und reine Vault-Datenbanken schützen: Komplettverlust ⇒ immer vorher sichern (HD-01).
+            // Schlägt die Sicherung fehl, wird NICHT gespeichert (Ausnahme ⇒ unten abgefangen).
             var before = _store.CountConnections();
             var after = SessionTree.Tree.Connections.Count();
-            if (before >= 10 && after < before / 2)
+            var beforeVault = _store.CountCredentials();
+            var afterVault = SessionTree.Tree.Vault.Count;
+            if (IsDrasticLoss(before, after) || IsDrasticLoss(beforeVault, afterVault))
             {
                 var backup = _store.Backup(BackupDirectory);
-                AppLog.Info($"Automatic backup before saving ({before} → {after} connections): {backup}");
+                AppLog.Info($"Automatic backup before saving ({before} → {after} connections, {beforeVault} → {afterVault} vault entries): {backup}");
             }
             _store.Save(SessionTree.Tree);
             _treeVersion++;
@@ -620,6 +633,10 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
     }
+
+    /// <summary>Mehr als die Hälfte von mindestens 10 Einträgen weg – oder alles weg.</summary>
+    internal static bool IsDrasticLoss(int before, int after) =>
+        (before >= 10 && after < before / 2) || (before > 0 && after == 0);
 
     [RelayCommand]
     private void ChangeMasterPassword()
@@ -1103,15 +1120,25 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task<bool> TryImportAsync(string path)
     {
         if (IsImporting) return false;
-        if (!_loadSucceeded)
+        // HD-01: Neuaufbau nach Ladefehler. Der Schreibschutz (_loadSucceeded = false) bleibt bestehen, bis der neue
+        // Stand vollständig importiert UND in eine neue, geprüfte Datei geschrieben wurde. Ohne Sicherung kein Neuaufbau.
+        var rebuild = !_loadSucceeded;
+        if (rebuild)
         {
             if (!_dialogs.Confirm("Rebuild?",
                     "The existing database could not be loaded. Import into a new database?\n\n" +
                     "The existing database is backed up to the “backups” folder first."))
                 return false;
             try { AppLog.Info($"Backup before rebuild: {_store.Backup(BackupDirectory)}"); }
-            catch (Exception ex) { AppLog.Error("Backup before rebuild", ex); }
-            _loadSucceeded = true;
+            catch (Exception ex)
+            {
+                AppLog.Error("Backup before rebuild", ex);
+                StatusText = "Rebuild cancelled – backup failed";
+                _dialogs.ShowError("Rebuild cancelled",
+                    $"The existing database could not be backed up ({ex.Message}).\n\n" +
+                    "To protect your data, nothing was changed. Free disk space or check the “backups” folder and try again.");
+                return false;
+            }
         }
 
         IsImporting = true;
@@ -1154,20 +1181,43 @@ public sealed partial class MainViewModel : ObservableObject
             }
             AppLog.Info($"Import read: {result.Statistics.Connections} connections, {result.Statistics.Folders} folders, {sw.ElapsedMilliseconds} ms");
 
-            var current = SessionTree.Tree;
-            if (!current.Root.Children.Any() && current.Vault.Count == 0)
+            if (rebuild)
             {
+                // Neuer Bestand = nur der Import (nie etwas, das nach dem Ladefehler im Speicher entstanden ist)
+                OfferSecurityFixes(result.Tree.Root);
+                try { _store.Rebuild(result.Tree); }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Rebuild", ex);
+                    StatusText = "Rebuild failed – nothing was changed";
+                    _dialogs.ShowError("Rebuild failed",
+                        $"{ex.Message}\n\nThe existing database stays unchanged and nothing will be saved.");
+                    return false;
+                }
                 SessionTree.Load(result.Tree);
+                _loadSucceeded = true;
+                ResetUndo();
+                AppLog.Info($"Database rebuilt from import: {sw.ElapsedMilliseconds} ms");
             }
             else
             {
-                MergeInto(current, result.Tree, $"Import {Path.GetFileNameWithoutExtension(path)} {DateTime.Now:yyyy-MM-dd HH-mm}");
-                SessionTree.Load(current);
+                var current = SessionTree.Tree;
+                if (!current.Root.Children.Any() && current.Vault.Count == 0)
+                {
+                    OfferSecurityFixes(result.Tree.Root);
+                    SessionTree.Load(result.Tree);
+                }
+                else
+                {
+                    // HD-04: Prüfung auf den tatsächlich übernommenen Knoten (MergeInto leert result.Tree)
+                    var folder = MergeInto(current, result.Tree, $"Import {Path.GetFileNameWithoutExtension(path)} {DateTime.Now:yyyy-MM-dd HH-mm}");
+                    OfferSecurityFixes(folder);
+                    SessionTree.Load(current);
+                }
+                AppLog.Info($"Import shown: {sw.ElapsedMilliseconds} ms");
+                Persist();
+                AppLog.Info($"Import saved: {sw.ElapsedMilliseconds} ms");
             }
-            AppLog.Info($"Import shown: {sw.ElapsedMilliseconds} ms");
-            OfferSecurityFixes(result.Tree);
-            Persist();
-            AppLog.Info($"Import saved: {sw.ElapsedMilliseconds} ms");
 
             Settings.LastImportPath = path;
             SaveSettings();
@@ -1194,10 +1244,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// mRemoteNG speichert „Server-Zertifikat nicht prüfen“ als Standard explizit an jedem Knoten. Anbieten,
     /// diese Einträge auf den sicheren HostDeck-Standard (warnen) zurückzusetzen.
     /// </summary>
-    internal int OfferSecurityFixes(ConnectionTree imported)
+    internal int OfferSecurityFixes(ConnectionTree imported) => OfferSecurityFixes(imported.Root);
+
+    /// <param name="scope">Teilbaum, der neu übernommen wurde (Import-Ordner oder Wurzel); Vererbung wird dort aufgelöst, wo er hängt.</param>
+    internal int OfferSecurityFixes(FolderNode scope)
     {
-        var insecure = imported.Root.Descendants().Where(n => n.Settings.Rdp.AuthenticationLevel == RdpAuthenticationLevel.NoAuth).ToList();
-        var affectedConnections = imported.Connections.Count(c =>
+        var insecure = scope.Descendants().Where(n => n.Settings.Rdp.AuthenticationLevel == RdpAuthenticationLevel.NoAuth).ToList();
+        var affectedConnections = scope.Descendants().OfType<ConnectionNode>().Count(c =>
             Core.Inheritance.SettingsResolver.Resolve(c) is { Protocol: ProtocolKind.Rdp, Rdp.AuthenticationLevel: RdpAuthenticationLevel.NoAuth });
         if (affectedConnections == 0) return 0;
         if (!_dialogs.Confirm("Security check",
@@ -1210,7 +1263,7 @@ public sealed partial class MainViewModel : ObservableObject
         return affectedConnections;
     }
 
-    internal static void MergeInto(ConnectionTree target, ConnectionTree imported, string folderName)
+    internal static FolderNode MergeInto(ConnectionTree target, ConnectionTree imported, string folderName)
     {
         var existingIds = target.Root.Descendants().Select(n => n.Id).Append(target.Root.Id).ToHashSet();
         // Dieselbe Datei erneut importiert ⇒ IDs kollidieren ⇒ Kopie mit neuen IDs anlegen
@@ -1223,6 +1276,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (target.Vault.Get(credential.Id) is null) target.Vault.Add(credential);
         }
+        return folder;
     }
 
     private static TreeNode CloneWithNewIds(TreeNode node)

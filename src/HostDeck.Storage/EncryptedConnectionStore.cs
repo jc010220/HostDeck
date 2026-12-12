@@ -266,6 +266,67 @@ public sealed class EncryptedConnectionStore : IDisposable
         tx.Commit();
     }
 
+    /// <summary>
+    /// Neuaufbau nach einem Ladefehler (HD-01): Der Stand wird in eine NEUE Datenbankdatei neben der alten geschrieben
+    /// (gleicher Datenschlüssel ⇒ die Schlüsseldatei bleibt gültig), vollständig zurückgelesen und geprüft und erst
+    /// dann per atomarem Umbenennen an die Stelle der alten Datei gesetzt. Bricht etwas vorher ab (Fehler, Absturz,
+    /// Stromausfall), bleibt die alte Datenbank unverändert; eine liegengebliebene <c>*.rebuild</c>-Datei wird beim
+    /// nächsten Versuch verworfen.
+    /// </summary>
+    public void Rebuild(ConnectionTree tree)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        _ = Connection; // ObjectDisposedException statt späterer NullReference
+        var temp = _path + RebuildSuffix;
+        DeleteDatabaseFiles(temp);
+
+        var expectedConnections = tree.Connections.Count();
+        var expectedFolders = tree.Folders.Count();
+        var expectedCredentials = tree.Vault.Count;
+        var tempStore = new EncryptedConnectionStore(temp, _keyFile, (byte[])_dek.Clone());
+        try
+        {
+            tempStore.Migrate();
+            tempStore.Save(tree);
+            var check = tempStore.Load();
+            if (check.Connections.Count() != expectedConnections || check.Folders.Count() != expectedFolders
+                || check.Vault.Count != expectedCredentials)
+                throw new InvalidDataException("The rebuilt database could not be verified.");
+            Execute(tempStore.Connection, null, "PRAGMA wal_checkpoint(TRUNCATE);");
+        }
+        catch
+        {
+            tempStore.Dispose();
+            DeleteDatabaseFiles(temp);
+            throw;
+        }
+        tempStore.Dispose();
+        SqliteConnection.ClearAllPools();
+
+        // Alte Verbindung schließen; WAL/SHM der alten Datei dürfen NIE auf die neue Datei angewendet werden
+        _connection!.Dispose();
+        _connection = null;
+        try
+        {
+            File.Delete(_path + "-wal");
+            File.Delete(_path + "-shm");
+            File.Move(temp, _path, overwrite: true); // atomares Umbenennen im selben Verzeichnis
+        }
+        finally
+        {
+            _connection = OpenConnection(_path, _dek); // alte oder neue Datei – in jedem Fall wieder benutzbar
+        }
+        Migrate();
+    }
+
+    private const string RebuildSuffix = ".rebuild";
+
+    private static void DeleteDatabaseFiles(string path)
+    {
+        foreach (var f in new[] { path, path + "-wal", path + "-shm", path + "-journal" })
+            if (File.Exists(f)) File.Delete(f);
+    }
+
     // ---- Schema ------------------------------------------------------------------------------------
 
     private void Migrate()
@@ -333,6 +394,14 @@ public sealed class EncryptedConnectionStore : IDisposable
         return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Anzahl gespeicherter Vault-Einträge (Plausibilitätsprüfung auch für Datenbanken ohne Verbindungen).</summary>
+    public int CountCredentials()
+    {
+        using var cmd = Connection.CreateCommand();
+        cmd.CommandText = "SELECT count(*) FROM credentials";
+        return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
     // ---- Sicherung ---------------------------------------------------------------------------------------
 
     /// <summary>
@@ -372,8 +441,11 @@ public sealed class EncryptedConnectionStore : IDisposable
     public string BackupTo(string targetFile, bool overwrite)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(targetFile))!);
-        Execute(Connection, null, "PRAGMA wal_checkpoint(TRUNCATE);");
+        var checkpointed = true;
+        try { Execute(Connection, null, "PRAGMA wal_checkpoint(TRUNCATE);"); }
+        catch (SqliteException) { checkpointed = false; } // beschädigte Datei: trotzdem Rohkopie sichern (HD-01)
         File.Copy(_path, targetFile, overwrite);
+        if (!checkpointed && File.Exists(_path + "-wal")) File.Copy(_path + "-wal", targetFile + "-wal", overwrite);
         // Schlüsseldatei ohne Geräte-Slot (DPAPI): Eine Sicherung lässt sich nur mit dem Master-Passwort öffnen –
         // auch für jemanden, der an die DPAPI-Schlüssel des Windows-Kontos kommt.
         var keyTarget = targetFile + KeyFileSuffix;

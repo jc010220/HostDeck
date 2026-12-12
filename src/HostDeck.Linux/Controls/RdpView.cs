@@ -174,6 +174,7 @@ public sealed class RdpView : Panel, IDisposable
             Title = $"{_vm.Tab.Title} – HostDeck",
         });
         Log.Info($"RDP: {exe} {FreeRdpArguments.Redact(args)}");
+        if (FreeRdpArguments.DriveNotice(plan) is { } notice) Log.Info($"RDP: {notice}");
         try
         {
             var process = _process = FreeRdpProcess.Start(exe, args);

@@ -82,8 +82,10 @@ public sealed class App : Application
             }
             _store = new StoreAdapter(store, deviceProtector: null); // „Auf diesem PC merken“ (Secret Service) folgt in M7
 
-            var dialogs = new LinuxDialogService();
-            var viewModel = _viewModel = new MainViewModel(dialogs, settingsStore, theme, _store);
+            MainViewModel? lockOwner = null;
+            var dialogs = new HostDeck.Presentation.Services.LockAwareDialogService(new LinuxDialogService(), () => lockOwner?.IsLocked == true);
+            var viewModel = _viewModel = lockOwner = new MainViewModel(dialogs, settingsStore, theme, _store);
+            viewModel.Unlocked += dialogs.FlushDeferred;
             // Updates über Velopack – nur für das AppImage (das .deb-Paket aktualisiert apt)
             _updates = new UpdateService(viewModel, dialogs, _store);
             _updates.Register();

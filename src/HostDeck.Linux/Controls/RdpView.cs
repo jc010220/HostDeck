@@ -138,6 +138,7 @@ public sealed class RdpView : Panel, IDisposable
         // Kein gespeichertes Passwort ⇒ wie unter Windows vorher fragen (FreeRDP selbst kann ohne Terminal nicht fragen)
         if (plan.Password is null && plan.Properties.Any(p => p.Name == "EnableCredSspSupport" && p.Value is true))
         {
+            if (HostDeck.Presentation.Services.AppLockState.IsLocked) { _vm.ReportError("Connecting cancelled (HostDeck is locked)."); UpdateOverlay(); return; }
             var who = string.IsNullOrEmpty(plan.Domain) ? plan.UserName : $@"{plan.Domain}\{plan.UserName}";
             var password = new LinuxDialogService().Prompt(plan.Server, $"Password for {(who.Length > 0 ? who : "the remote computer")}:", secret: true);
             if (password is null) { _vm.ReportError("Connecting cancelled (no password entered)."); UpdateOverlay(); return; }
@@ -211,6 +212,12 @@ public sealed class RdpView : Panel, IDisposable
     private void AskCertificate(FreeRdpProcess process, FreeRdpCertificatePrompt prompt)
     {
         if (process != _process || process.HasExited) return;
+        if (HostDeck.Presentation.Services.AppLockState.IsLocked)
+        {
+            process.AnswerCertificate('N'); // HD-07: keine Rückfrage über dem Sperrbildschirm ⇒ ablehnen
+            Log.Info("RDP: certificate prompt rejected while HostDeck is locked");
+            return;
+        }
         var dialog = new RdpCertificateDialog(_vm.Tab.Connection.Hostname, prompt);
         dialog.ShowModal(TopLevel.GetTopLevel(this) as Window);
         process.AnswerCertificate(dialog.Answer);

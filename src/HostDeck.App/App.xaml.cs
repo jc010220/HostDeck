@@ -57,8 +57,10 @@ public partial class App : Application
         }
         _store = new StoreAdapter(store, device);
 
-        var dialogs = new DialogService();
-        var viewModel = new MainViewModel(dialogs, settingsStore, theme, _store);
+        MainViewModel? lockOwner = null;
+        var dialogs = new HostDeck.Presentation.Services.LockAwareDialogService(new DialogService(), () => lockOwner?.IsLocked == true);
+        var viewModel = lockOwner = new MainViewModel(dialogs, settingsStore, theme, _store);
+        viewModel.Unlocked += dialogs.FlushDeferred;
         _updates = new UpdateService(viewModel, dialogs, _store);
         _updates.Register();
         viewModel.AppVersion = _updates.CurrentVersion;

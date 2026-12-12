@@ -35,7 +35,8 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
     {
         try
         {
-            if (!vm.Settings.AutoBackup || store.CountConnections() == 0) return; // keine leeren Sicherungen anhäufen
+            // Keine leeren Sicherungen anhäufen – aber auch reine Vault-Datenbanken sichern (HD-09)
+            if (!vm.Settings.AutoBackup || store.CountConnections() + store.CountCredentials() == 0) return;
             var latest = List().Select(b => b.Time).DefaultIfEmpty(DateTime.MinValue).Max();
             if (DateTime.Now - latest < TimeSpan.FromHours(23)) return;
             BackupNow();
@@ -65,6 +66,7 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
             {
                 File.Delete(path);
                 File.Delete(path + ".key");
+                File.Delete(path + "-wal");
                 AppLog.Info($"Backup removed by retention policy: {path}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -76,11 +78,26 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
 
     public BackupRetentionPolicy Policy => new(vm.Settings.BackupKeepDaily, vm.Settings.BackupKeepWeekly, vm.Settings.BackupKeepMonthly);
 
+    /// <summary>
+    /// Automatische Sicherungen mit Schlüsseldatei (nur vollständige Paare zählen – HD-09). Zeitpunkt aus dem Dateinamen,
+    /// nicht aus dem Änderungsdatum: Kopieren übernimmt unter Windows das Datum der Quelle, dann gälte eine frische
+    /// Sicherung als alt (stündlich neue Sicherungen, falsche Aufbewahrung).
+    /// </summary>
     public List<(string Path, DateTime Time)> List()
     {
         if (!Directory.Exists(Folder)) return [];
         return Patterns.SelectMany(p => Directory.EnumerateFiles(Folder, p))
-                       .Select(p => (p, File.GetLastWriteTime(p))).ToList();
+                       .Distinct(StringComparer.OrdinalIgnoreCase)
+                       .Where(p => File.Exists(p + ".key"))
+                       .Select(p => (p, TimeOf(p))).ToList();
+    }
+
+    internal static DateTime TimeOf(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var stamp = name[(name.LastIndexOf('_') + 1)..];
+        return DateTime.TryParseExact(stamp, "yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var t) ? t : File.GetLastWriteTime(path);
     }
 
     /// <summary>Kurzbeschreibung für die Einstellungen („12 backups, newest 22.11.2026 09:15“).</summary>
@@ -97,7 +114,7 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
         var automatic = List().Select(b => b.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return Directory.EnumerateFiles(Folder, "*.hdk")
             .Where(p => File.Exists(p + ".key"))
-            .Select(p => new BackupInfo(p, File.GetLastWriteTime(p), new FileInfo(p).Length, automatic.Contains(p)))
+            .Select(p => new BackupInfo(p, TimeOf(p), new FileInfo(p).Length, automatic.Contains(p)))
             .OrderByDescending(b => b.Time).ToList();
     }
 

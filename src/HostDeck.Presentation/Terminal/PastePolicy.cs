@@ -15,7 +15,7 @@ public sealed record PasteDecision(
 /// <list type="bullet">
 /// <item>Bracketed-Paste-Markierungen werden immer entfernt (würden den Schutz der Shell aushebeln).</item>
 /// <item>Versteckte Steuerzeichen (C0 außer Tab/Zeilenumbruch, DEL, C1) ⇒ immer fragen (wirken wie Tastendrücke, z. B. ^O).</item>
-/// <item>Multi-Exec aktiv und mehrere Zeilen ⇒ immer fragen (ginge an alle Server).</item>
+/// <item>Multi-Exec aktiv und mehrere Zeilen oder ein Zeilenumbruch (auch am Ende) ⇒ immer fragen (ginge sofort an alle Server).</item>
 /// <item>Sonst mehrere Zeilen ⇒ fragen, wenn die Einstellung „Vor dem Einfügen mehrerer Zeilen fragen“ an ist.</item>
 /// </list>
 /// </summary>
@@ -26,7 +26,9 @@ public static class PastePolicy
         var raw = Clean(clipboardText);
         var lineCount = LineCount(raw);
         var hidden = HasHiddenControlCharacters(raw);
-        var force = hidden || multiExecActive && lineCount > 1;
+        // HD-08: Jeder Zeilenumbruch (auch ein einzelner am Ende) führt sofort aus – bei Multi-Exec auf ALLEN Sitzungen.
+        var executes = ContainsLineBreak(raw);
+        var force = hidden || multiExecActive && (lineCount > 1 || executes);
         if (!force && (!confirmMultiLine || lineCount < 2))
             return new PasteDecision(raw, false, false, lineCount, "", null);
 
@@ -67,6 +69,9 @@ public static class PastePolicy
     public static string Normalize(string text) =>
         text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n').Replace('\u0085', '\n');
 
+    /// <summary>Enthält der Text einen Zeilenumbruch (jede Art) – dann wird beim Einfügen sofort ausgeführt.</summary>
+    public static bool ContainsLineBreak(string text) => Normalize(text).Contains('\n');
+
     public static int LineCount(string text) => Normalize(text).TrimEnd('\n').Split('\n').Length;
 
     /// <summary>Steuerzeichen in der Vorschau sichtbar machen (^O, ␛ …).</summary>
@@ -76,7 +81,9 @@ public static class PastePolicy
     /// <summary>Einleitungstext des Bestätigungsdialogs (identisch auf allen Plattformen).</summary>
     public static string DialogIntro(PasteDecision decision, bool multiExecActive)
     {
-        var intro = decision.LineCount > 1 ? $"You are pasting {decision.LineCount} lines. Each line is executed immediately" : "You are pasting text";
+        var intro = decision.LineCount > 1 ? $"You are pasting {decision.LineCount} lines. Each line is executed immediately"
+            : ContainsLineBreak(decision.Text) ? "You are pasting a command that ends with a line break – it is executed immediately"
+            : "You are pasting text";
         if (multiExecActive) intro += " – on ALL sessions receiving multi-exec input";
         intro += ". You can check and edit the text below:";
         if (decision.RemovedControlCharacters is not null)

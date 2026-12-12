@@ -437,23 +437,47 @@ public sealed class EncryptedConnectionStore : IDisposable
         return BackupTo(Path.Combine(targetDirectory, $"{BackupPrefix}{stamp}.hdk"), overwrite: false);
     }
 
-    /// <summary>Sicherung unter einem gewählten Dateinamen; die Schlüsseldatei liegt daneben als <c>*.hdk.key</c>.</summary>
+    /// <summary>
+    /// Sicherung unter einem gewählten Dateinamen; die Schlüsseldatei liegt daneben als <c>*.hdk.key</c>. Datenbank und
+    /// Schlüsseldatei entstehen als Paar (HD-09): erst als <c>*.partial</c>, dann zuerst die Schlüsseldatei und danach die
+    /// Datenbank an den endgültigen Namen – eine Sicherungsdatei ohne passende Schlüsseldatei bleibt so nie zurück.
+    /// </summary>
     public string BackupTo(string targetFile, bool overwrite)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(targetFile))!);
+        var target = Path.GetFullPath(targetFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var keyTarget = target + KeyFileSuffix;
+        if (!overwrite && (File.Exists(target) || File.Exists(keyTarget)))
+            throw new IOException($"The file '{(File.Exists(target) ? target : keyTarget)}' already exists.");
+
         var checkpointed = true;
         try { Execute(Connection, null, "PRAGMA wal_checkpoint(TRUNCATE);"); }
         catch (SqliteException) { checkpointed = false; } // beschädigte Datei: trotzdem Rohkopie sichern (HD-01)
-        File.Copy(_path, targetFile, overwrite);
-        if (!checkpointed && File.Exists(_path + "-wal")) File.Copy(_path + "-wal", targetFile + "-wal", overwrite);
-        // Schlüsseldatei ohne Geräte-Slot (DPAPI): Eine Sicherung lässt sich nur mit dem Master-Passwort öffnen –
-        // auch für jemanden, der an die DPAPI-Schlüssel des Windows-Kontos kommt.
-        var keyTarget = targetFile + KeyFileSuffix;
-        if (!overwrite && File.Exists(keyTarget)) throw new IOException($"The file '{keyTarget}' already exists.");
-        var copy = KeyFile.Load(KeyFilePath);
-        copy.Device = null;
-        copy.Save(keyTarget);
-        return targetFile;
+
+        var partialDb = target + ".partial";
+        var partialKey = keyTarget + ".partial";
+        var partialWal = target + "-wal.partial";
+        try
+        {
+            File.Copy(_path, partialDb, overwrite: true);
+            File.SetLastWriteTimeUtc(partialDb, DateTime.UtcNow); // Zeitpunkt der Sicherung, nicht der letzten Änderung
+            if (!checkpointed && File.Exists(_path + "-wal")) File.Copy(_path + "-wal", partialWal, overwrite: true);
+            // Schlüsseldatei ohne Geräte-Slot (DPAPI): Eine Sicherung lässt sich nur mit dem Master-Passwort öffnen –
+            // auch für jemanden, der an die DPAPI-Schlüssel des Windows-Kontos kommt.
+            var copy = KeyFile.Load(KeyFilePath);
+            copy.Device = null;
+            copy.Save(partialKey);
+            File.Move(partialKey, keyTarget, overwrite: true);
+            if (File.Exists(partialWal)) File.Move(partialWal, target + "-wal", overwrite: true);
+            File.Move(partialDb, target, overwrite: true);
+            return targetFile;
+        }
+        catch
+        {
+            foreach (var f in new[] { partialDb, partialKey, partialWal })
+                try { if (File.Exists(f)) File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     // ---- Beliebige verschlüsselte Dokumente (z. B. Snippets) ---------------------------------------------

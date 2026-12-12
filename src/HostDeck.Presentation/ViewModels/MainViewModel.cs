@@ -1002,8 +1002,22 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Nach „Einstellungen speichern“ (z. B. Update-Quelle neu prüfen).</summary>
     public event Action? SettingsApplied;
 
-    /// <summary>HostDeck ist gesperrt (von der App gesetzt) – Hintergrundprüfungen pausieren.</summary>
-    public bool IsLocked { get; set; }
+    /// <summary>HostDeck ist gesperrt (von der App gesetzt) – Hintergrundprüfungen pausieren, Dialoge werden abgewiesen (HD-07).</summary>
+    public bool IsLocked
+    {
+        get => _isLocked;
+        set
+        {
+            if (_isLocked == value) return;
+            _isLocked = value;
+            Services.AppLockState.IsLocked = value;
+            if (!value) Unlocked?.Invoke();
+        }
+    }
+    private bool _isLocked;
+
+    /// <summary>Nach dem Entsperren (z. B. zurückgehaltene Meldungen zeigen).</summary>
+    public event Action? Unlocked;
 
     /// <summary>Übernahme der Bibliotheksliste aus dem letzten Einstellungsdialog (läuft asynchron; für Tests).</summary>
     internal Task LibrarySettingsTask { get; private set; } = Task.CompletedTask;

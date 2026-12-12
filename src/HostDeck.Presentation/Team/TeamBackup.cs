@@ -169,6 +169,71 @@ public static class TeamBackup
         return $"{VersionCount(teamFile)} saved version(s), {Count("daily")} daily, {Count("weekly")} weekly, {Count("monthly")} monthly backup(s) in {folder}.{by}";
     }
 
+    /// <summary>Ergebnis von <see cref="ReencryptAll"/>: Dateien, die neu verschlüsselt wurden bzw. unverändert blieben.</summary>
+    public sealed record ReencryptResult(int Reencrypted, IReadOnlyList<string> NotReencrypted);
+
+    /// <summary>
+    /// HD-18: Nach einem Passwortwechsel alle Sicherungen und Versionen dieser Team-Datei (Bibliothek + Snippets) mit dem
+    /// neuen Passwort verschlüsseln. Dateien, die sich mit dem bisherigen Passwort nicht öffnen lassen (noch älteres
+    /// Passwort, beschädigt), bleiben unverändert und werden gemeldet – nie stillschweigend übergangen.
+    /// </summary>
+    public static ReencryptResult ReencryptAll(string teamFile, string? oldPassword, string newPassword, int minKdfIterations)
+    {
+        var folder = FolderFor(teamFile);
+        if (!Directory.Exists(folder)) return new ReencryptResult(0, []);
+        var stem = Path.GetFileNameWithoutExtension(teamFile);
+        var snippetStem = Path.GetFileNameWithoutExtension(TeamSnippetFile.PathFor(teamFile));
+        var done = 0;
+        var failed = new List<string>();
+        using (TeamLibraryFile.AcquireLock(Path.Combine(folder, "backup")))
+        {
+            foreach (var sub in new[] { "daily", "weekly", "monthly", "versions" })
+            {
+                var dir = Path.Combine(folder, sub);
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.EnumerateFiles(dir, $"{stem}_*.xml").ToList())
+                {
+                    try
+                    {
+                        ReplaceAtomically(file, TeamLibraryFile.ReencryptContent(File.ReadAllBytes(file), oldPassword, newPassword, minKdfIterations));
+                        done++;
+                    }
+                    catch (Exception ex) when (ex is Import.MRemoteNG.ConfConsAuthenticationException or Import.MRemoteNG.ConfConsFormatException
+                                                   or TeamFileProtectionException or IOException or UnauthorizedAccessException)
+                    {
+                        failed.Add(Path.Combine(sub, Path.GetFileName(file)));
+                    }
+                }
+                foreach (var file in Directory.EnumerateFiles(dir, $"{snippetStem}_*.json").ToList())
+                {
+                    try
+                    {
+                        TeamSnippetFile.Reencrypt(file, oldPassword, newPassword);
+                        done++;
+                    }
+                    catch (Exception ex) when (ex is TeamSnippetPasswordException or JsonException or TeamFileLockedException
+                                                   or IOException or UnauthorizedAccessException)
+                    {
+                        failed.Add(Path.Combine(sub, Path.GetFileName(file)));
+                    }
+                }
+            }
+        }
+        return new ReencryptResult(done, failed);
+    }
+
+    private static void ReplaceAtomically(string path, byte[] content)
+    {
+        var temp = path + ".hostdeck-tmp";
+        File.WriteAllBytes(temp, content);
+        try { File.Move(temp, path, overwrite: true); }
+        catch
+        {
+            TryDelete(temp);
+            throw;
+        }
+    }
+
     private static void TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); }

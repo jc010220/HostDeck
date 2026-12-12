@@ -249,7 +249,8 @@ public class MainViewModelTests
             PasswordPromptThreads.Add(Environment.CurrentManagedThreadId);
             return Passwords.Count > 0 ? Passwords.Dequeue() : null;
         }
-        public void ShowInfo(string title, string message) { }
+        public List<string> Infos = [];
+        public void ShowInfo(string title, string message) => Infos.Add(message);
         public void ShowError(string title, string message) => Errors.Add(message);
         public List<string> ConfirmTitles = [];
         public List<string> ConfirmMessages = [];

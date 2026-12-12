@@ -600,8 +600,35 @@ public sealed partial class MainViewModel
         var oldPassword = _store.ReadDocument(lib.Doc(TeamPasswordDocument));
         if (await SyncLibraryAsync(lib, write: true, interactive: true, newPassword: first))
         {
-            await ReencryptTeamSnippetsAsync(lib, string.IsNullOrEmpty(oldPassword) ? null : oldPassword, first);
-            _dialogs.ShowInfo("Library file password", $"“{name}” is now protected with the new password.\n\nColleagues will be asked for it the next time they open or sync the file.");
+            // HD-18: Bibliothek, Snippets UND alle Sicherungen/Versionen auf dem Share – Ergebnis ehrlich melden
+            var old = string.IsNullOrEmpty(oldPassword) ? null : oldPassword;
+            var snippets = await ReencryptTeamSnippetsAsync(lib, old, first);
+            var backups = await ReencryptTeamBackupsAsync(lib, old, first);
+            _dialogs.ShowInfo("Library file password",
+                $"“{name}” is now protected with the new password.\n\n• Library file: re-encrypted\n• {snippets}\n• {backups}\n\n" +
+                "Colleagues will be asked for it the next time they open or sync the file.");
+        }
+    }
+
+    /// <summary>HD-18: Sicherungen und Versionen auf dem Share mit dem neuen Passwort verschlüsseln.</summary>
+    private async Task<string> ReencryptTeamBackupsAsync(LibraryState lib, string? oldPassword, string newPassword)
+    {
+        if (TeamLibraryFile.Resolve(lib.Path) is not { } file) return "Backups and versions: none";
+        try
+        {
+            var result = await Io(() => HostDeck.Presentation.Team.TeamBackup.ReencryptAll(file, oldPassword, newPassword, TeamKdfIterations));
+            AppLog.Info($"Library backups re-encrypted: {result.Reencrypted}, left unchanged: {result.NotReencrypted.Count}");
+            if (result.NotReencrypted.Count == 0)
+                return result.Reencrypted == 0 ? "Backups and versions: none" : $"Backups and versions: {result.Reencrypted} re-encrypted";
+            return $"Backups and versions: {result.Reencrypted} re-encrypted, {result.NotReencrypted.Count} NOT re-encrypted – they could not be " +
+                   $"opened with the previous password (older password or damaged) and still use their old protection:\n   " +
+                   string.Join("\n   ", result.NotReencrypted.Take(10)) + (result.NotReencrypted.Count > 10 ? "\n   …" : "") +
+                   $"\n   Folder: {HostDeck.Presentation.Team.TeamBackup.FolderFor(file)} – delete them if the old password must no longer open anything.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TeamFileLockedException)
+        {
+            AppLog.Error("Re-encrypt library backups", ex);
+            return $"Backups and versions: NOT re-encrypted ({ex.Message}) – they still use the previous password. Set the password again to retry.";
         }
     }
 
@@ -633,8 +660,10 @@ public sealed partial class MainViewModel
 
         if (await SyncLibraryAsync(lib, write: true, interactive: true, newPassword: ""))
         {
-            await ReencryptTeamSnippetsAsync(lib, oldPassword, "");
-            _dialogs.ShowInfo("Library file password", $"The password of “{name}” has been removed.");
+            var snippets = await ReencryptTeamSnippetsAsync(lib, oldPassword, "");
+            // Sicherungen/Versionen behalten ihren (stärkeren) Schutz – nie nachträglich abschwächen
+            _dialogs.ShowInfo("Library file password", $"The password of “{name}” has been removed.\n\n• {snippets}\n" +
+                "• Existing backups and versions keep their previous password.");
         }
     }
 
@@ -1283,6 +1312,7 @@ public sealed partial class MainViewModel
     private async Task SyncTeamSnippetsCoreAsync(LibraryState lib, string path)
     {
         var password = PasswordOf(lib);
+        await RetrySnippetReencryptionAsync(lib, path, password);
         var pending = LoadSnippetDoc(lib.Doc(TeamSnippetsPendingDocument));
         try
         {
@@ -1323,19 +1353,63 @@ public sealed partial class MainViewModel
             StatusText = "Shared snippet saved locally – it will be written to the library at the next sync.";
     }
 
-    /// <summary>Nach dem Setzen eines neuen Passworts auch die Snippets damit verschlüsseln.</summary>
-    private async Task ReencryptTeamSnippetsAsync(LibraryState lib, string? oldPassword, string newPassword)
+    private const string TeamSnippetsReencryptDocument = "team-snippets-reencrypt-from";
+
+    /// <summary>
+    /// Nach dem Setzen eines neuen Passworts auch die Snippets damit verschlüsseln (HD-18). Schlägt das fehl (Datei gesperrt,
+    /// Share nicht erreichbar), wird das nicht verschwiegen: es wird gemeldet und beim nächsten Snippet-Abgleich nachgeholt.
+    /// </summary>
+    private async Task<string> ReencryptTeamSnippetsAsync(LibraryState lib, string? oldPassword, string newPassword)
     {
-        if (SnippetPathOf(lib) is not { } path || !File.Exists(path)) return;
+        if (SnippetPathOf(lib) is not { } path || !File.Exists(path)) return "Shared snippets: none";
+        await _snippetGate.WaitAsync();
         try
         {
-            var items = await Io(() => TeamSnippetFile.Read(path, oldPassword));
-            await Io(() => { TeamSnippetFile.Rewrite(path, newPassword, items); return true; });
+            await Io(() => { TeamSnippetFile.Reencrypt(path, oldPassword, newPassword); return true; });
             lib.SnippetProbe = TeamLibraryFile.Probe(path);
+            _store.WriteDocument(lib.Doc(TeamSnippetsReencryptDocument), "");
+            return "Shared snippets: re-encrypted";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TeamSnippetPasswordException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TeamSnippetPasswordException or JsonException or TeamFileLockedException)
         {
             AppLog.Error("Re-encrypt library snippets", ex);
+            if (ex is TeamSnippetPasswordException)
+                return $"Shared snippets: NOT re-encrypted – {ex.Message}";
+            _store.WriteDocument(lib.Doc(TeamSnippetsReencryptDocument), JsonSerializer.Serialize(new PendingReencrypt(oldPassword)));
+            return $"Shared snippets: NOT re-encrypted yet ({ex.Message}) – HostDeck retries at the next sync.";
+        }
+        finally { _snippetGate.Release(); }
+    }
+
+    private sealed record PendingReencrypt(string? OldPassword);
+
+    /// <summary>HD-18: Nach einem Passwortwechsel nicht neu verschlüsselte Snippet-Datei beim Abgleich nachziehen.</summary>
+    private async Task RetrySnippetReencryptionAsync(LibraryState lib, string path, string? password)
+    {
+        if (lib.ReadOnly || _store.ReadDocument(lib.Doc(TeamSnippetsReencryptDocument)) is not { Length: > 0 } json) return;
+        PendingReencrypt? pending;
+        try { pending = JsonSerializer.Deserialize<PendingReencrypt>(json); }
+        catch (JsonException) { pending = null; }
+        if (pending is null) { _store.WriteDocument(lib.Doc(TeamSnippetsReencryptDocument), ""); return; }
+        try
+        {
+            await Io(() => { TeamSnippetFile.Reencrypt(path, pending.OldPassword, password); return true; });
+            _store.WriteDocument(lib.Doc(TeamSnippetsReencryptDocument), "");
+            AppLog.Info("Library snippets re-encrypted with the current library password (retry).");
+        }
+        catch (TeamSnippetPasswordException)
+        {
+            // Schon mit dem aktuellen Passwort verschlüsselt (z. B. von einem Kollegen erledigt)?
+            try
+            {
+                await Io(() => TeamSnippetFile.Read(path, password));
+                _store.WriteDocument(lib.Doc(TeamSnippetsReencryptDocument), "");
+            }
+            catch (Exception ex) when (ex is TeamSnippetPasswordException or IOException or UnauthorizedAccessException or JsonException) { }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or TeamFileLockedException)
+        {
+            AppLog.Info($"Library snippets still not re-encrypted: {ex.Message}");
         }
     }
 

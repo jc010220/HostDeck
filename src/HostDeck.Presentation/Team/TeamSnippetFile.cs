@@ -116,6 +116,16 @@ public static class TeamSnippetFile
         return merged;
     }
 
+    /// <summary>
+    /// HD-18: Datei mit dem alten Passwort lesen und mit dem neuen schreiben – unter EINER Sperre, damit keine gleichzeitige
+    /// Änderung eines Kollegen zwischen Lesen und Schreiben verloren geht.
+    /// </summary>
+    public static void Reencrypt(string path, string? oldPassword, string? newPassword)
+    {
+        using var _ = TeamLibraryFile.AcquireLock(path);
+        Write(path, newPassword, Read(path, oldPassword));
+    }
+
     /// <summary>Kompletten Stand neu schreiben (z. B. mit neuem Team-Passwort) – atomar und unter Sperre.</summary>
     public static void Rewrite(string path, string? password, List<TeamSnippetEntry> items)
     {

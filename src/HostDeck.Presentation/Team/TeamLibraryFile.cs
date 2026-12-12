@@ -136,6 +136,34 @@ public static class TeamLibraryFile
     }
 
     /// <summary>
+    /// HD-18: Inhalt einer Bibliotheksdatei (z. B. Sicherung/Version) mit dem alten Passwort lesen und mit dem neuen
+    /// schreiben. Format (Engine, Modus, Vollverschlüsselung) bleibt erhalten, KDF-Iterationen mindestens <paramref name="minKdfIterations"/>.
+    /// Wirft <see cref="ConfConsAuthenticationException"/>, wenn das alte Passwort nicht passt.
+    /// </summary>
+    public static byte[] ReencryptContent(byte[] content, string? oldPassword, string newPassword, int minKdfIterations)
+    {
+        var result = new ConfConsImporter(new ConfConsImportOptions
+        {
+            MasterPassword = oldPassword,
+            CredentialExtraction = CredentialExtractionMode.Disabled,
+        }).Import(Encoding.UTF8.GetString(content));
+        if (ProtectionProblem(result.File) is { } problem) throw new TeamFileProtectionException(problem);
+        var tree = new ConnectionTree(result.Tree.Root.Name);
+        foreach (var child in result.Tree.Root.Children.ToList()) tree.Root.Add(child);
+        var format = result.File;
+        var xml = new ConfConsExporter(new ConfConsExportOptions
+        {
+            MasterPassword = newPassword,
+            ConfVersion = Math.Clamp(format.ConfVersion, 2.6, ConfConsImporter.MaxKnownConfVersion),
+            Engine = format.Engine ?? Import.MRemoteNG.Crypto.ConfConsCipherEngine.AES,
+            Mode = format.Mode ?? Import.MRemoteNG.Crypto.ConfConsCipherMode.GCM,
+            KdfIterations = Math.Max(format.KdfIterations ?? 1000, minKdfIterations),
+            FullFileEncryption = format.FullFileEncryption || format.LegacyFullFileEncryption,
+        }).Export(tree);
+        return new UTF8Encoding(false).GetBytes(xml);
+    }
+
+    /// <summary>
     /// HD-17: Grund, warum diese Datei nicht geschrieben werden darf, ohne ihren Schutz abzuschwächen – sonst <c>null</c>.
     /// </summary>
     public static string? ProtectionProblem(ConfConsFileInfo format) => format.DpapiProtected

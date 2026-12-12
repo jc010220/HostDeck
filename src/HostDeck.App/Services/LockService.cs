@@ -26,6 +26,14 @@ public sealed class LockService : IDisposable
         _timer.Tick += (_, _) => CheckIdle();
         _timer.Start();
         Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+    }
+
+    // HD-19 (Parität mit Linux): vor Standby/Ruhezustand sperren, wenn „mit Windows sperren“ aktiv ist
+    private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend && _vm.Settings.LockWithWindows)
+            Application.Current?.Dispatcher.BeginInvoke(() => Lock("Locked before sleep. Enter your master password to continue – open sessions keep running as far as the network allows."));
     }
 
     public bool IsLocked => _locked;
@@ -121,5 +129,6 @@ public sealed class LockService : IDisposable
     {
         _timer.Stop();
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
     }
 }

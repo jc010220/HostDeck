@@ -18,6 +18,8 @@
   <ItemGroup Label="Phase 3: UI">
     <PackageVersion Include="WPF-UI" Version="4.3.0" />
     <PackageVersion Include="Velopack" Version="1.2.161" />
+    <!-- HD-19: logind-Signale (Sitzungssperre/Suspend); dieselbe Version, die Avalonia unter Linux ohnehin mitbringt -->
+    <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />

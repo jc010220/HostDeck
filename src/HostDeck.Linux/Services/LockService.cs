@@ -13,7 +13,8 @@ namespace HostDeck.Linux.Services;
 /// Sperre wie bei KeePass: nach einstellbarer Inaktivität (Standard: aus) oder manuell. Alle HostDeck-Fenster werden
 /// ausgeblendet, bis das Master-Passwort eingegeben wird; laufende Sessions bleiben verbunden.
 /// Inaktivität = keine Tastatur-/Mauseingabe in HostDeck (unter Wayland gibt es keine zuverlässige systemweite
-/// Leerlaufzeit für XWayland-Programme – „gesperrt mit der Desktop-Sitzung“ folgt später über logind).
+/// Leerlaufzeit für XWayland-Programme). Mit „Lock when the desktop session is locked“ zusätzlich über logind (HD-19):
+/// beim Sperren der Desktop-Sitzung und vor Standby/Ruhezustand.
 /// </summary>
 public sealed class LockService : IDisposable
 {
@@ -22,9 +23,12 @@ public sealed class LockService : IDisposable
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(10) };
     private DateTime _lastInput = DateTime.UtcNow;
     private bool _locked;
+    private HostDeck.Desktop.LogindLockMonitor? _logind;
+    private bool _disposed;
 
     public LockService(MainViewModel vm, Func<string, bool> verify)
     {
+        _ = StartLogindAsync();
         _vm = vm;
         _verify = verify;
         _timer.Tick += (_, _) => CheckIdle();
@@ -35,6 +39,22 @@ public sealed class LockService : IDisposable
     }
 
     public bool IsLocked => _locked;
+
+    private async Task StartLogindAsync()
+    {
+        var monitor = await HostDeck.Desktop.LogindLockMonitor.StartAsync(HostDeck.Desktop.Log.Info);
+        if (monitor is null) return;
+        if (_disposed) { monitor.Dispose(); return; }
+        _logind = monitor;
+        monitor.LockRequested += trigger => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_vm.Settings.LockWithWindows) return;
+            HostDeck.Desktop.Log.Info($"Locking: {trigger}");
+            Lock(trigger == HostDeck.Desktop.SessionLockTrigger.Suspending
+                ? "Locked before suspend. Enter your master password to continue – open sessions keep running as far as the network allows."
+                : "Locked together with the desktop session. Enter your master password to continue – open sessions keep running.");
+        });
+    }
 
     private void CheckIdle()
     {
@@ -72,7 +92,12 @@ public sealed class LockService : IDisposable
         }
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer.Stop();
+        _logind?.Dispose();
+    }
 }
 
 /// <summary>Sperrbildschirm: Master-Passwort oder HostDeck beenden.</summary>

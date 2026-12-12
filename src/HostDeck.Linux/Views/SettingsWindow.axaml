@@ -57,7 +57,7 @@
                             <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:SettingsViewModel+LockOption"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                         </ComboBox>
                     </Grid>
-                    <CheckBox Content="Lock when the desktop session is locked" IsChecked="{Binding LockWithWindows}" />
+                    <CheckBox Content="Lock when the desktop session is locked or the computer suspends" IsChecked="{Binding LockWithWindows}" />
                     <Grid ColumnDefinitions="220,*" Margin="0,8,0,0">
                         <TextBlock Text="Quick connect default protocol" VerticalAlignment="Center" />
                         <ComboBox Grid.Column="1" ItemsSource="{Binding Protocols}" SelectedItem="{Binding DefaultProtocol}" HorizontalAlignment="Stretch">

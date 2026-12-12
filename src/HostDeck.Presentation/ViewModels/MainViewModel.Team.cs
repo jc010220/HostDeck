@@ -637,6 +637,29 @@ public sealed partial class MainViewModel
         : null;
 
     /// <summary>
+    /// HD-10: Ein Bibliotheksordner, der (vor 1.2.6) in einen anderen Ordner verschoben wurde, wäre beim nächsten Abgleich als
+    /// „gelöscht“ getrennt worden. Noch verbundene Bibliotheken bekommen ihren Ordner zurück auf die oberste Ebene.
+    /// </summary>
+    private void RestoreNestedLibraryFolders()
+    {
+        var moved = 0;
+        foreach (var lib in Libraries)
+        {
+            if (ContainerOf(lib) is not null) continue;
+            var nested = SessionTree.Tree.Root.Descendants().OfType<FolderNode>().FirstOrDefault(f =>
+                f.Parent != SessionTree.Tree.Root && f.Extensions.TryGetValue(TreeMerge.TeamContainerKey, out var m) && m == lib.Marker);
+            if (nested is null) continue;
+            nested.Parent!.Remove(nested);
+            SessionTree.Tree.Root.Add(nested);
+            moved++;
+        }
+        if (moved == 0) return;
+        SessionTree.Load(SessionTree.Tree);
+        Persist();
+        AppLog.Info($"Moved {moved} library folder(s) back to the top level.");
+    }
+
+    /// <summary>
     /// Bibliotheksordner ohne verbundene Datei (z. B. nach dem Wiederherstellen einer älteren Sicherung): Er wäre
     /// verwaist – nicht mehr synchronisiert und nicht mehr trennbar. Der Inhalt liegt in der Datei, daher entfernen.
     /// </summary>
@@ -1315,6 +1338,7 @@ public sealed partial class MainViewModel
     /// <summary>Beim Start: Stand der Dateien übernehmen (eigene, noch nicht gespeicherte Änderungen bleiben).</summary>
     private async Task StartTeamLibraryAsync()
     {
+        RestoreNestedLibraryFolders();
         RemoveOrphanedTeamFolder();
         _teamUi = SynchronizationContext.Current;
         foreach (var lib in Libraries)

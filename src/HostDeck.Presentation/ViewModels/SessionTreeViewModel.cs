@@ -229,6 +229,12 @@ public sealed partial class SessionTreeViewModel : ObservableObject
     /// <summary>Gesperrte Zielordner – dort darf nichts hineingezogen werden.</summary>
     public Func<FolderNode, bool>? IsLockedDestination { get; set; }
 
+    /// <summary>
+    /// Knoten, die nur auf der obersten Ebene liegen dürfen (Bibliotheksordner): In einem anderen Ordner verlöre der
+    /// Ordner die Verbindung zur Bibliotheksdatei (HD-10). Umsortieren auf oberster Ebene bleibt möglich.
+    /// </summary>
+    public Func<TreeNode, bool>? MustStayTopLevel { get; set; }
+
     public bool CanMove(TreeItemViewModel source, TreeItemViewModel? target, DropPosition position)
         => CanMove([source], target, position);
 
@@ -256,9 +262,11 @@ public sealed partial class SessionTreeViewModel : ObservableObject
             var destination = position == DropPosition.Into ? target.Node as FolderNode : target.Node.Parent;
             if (destination is not null && lockedDestination(destination)) return false;
         }
+        var toTopLevel = target is null || position != DropPosition.Into && target.Parent is null;
         foreach (var source in sources)
         {
             if (IsLocked?.Invoke(source.Node) == true) return false;
+            if (!toTopLevel && MustStayTopLevel?.Invoke(source.Node) == true) return false;
             if (target is null) continue; // auf leere Fläche ⇒ ans Ende der obersten Ebene
             if (source == target || source.IsAncestorOf(target)) return false; // Ordner nicht in sich selbst
         }

@@ -20,7 +20,7 @@ public sealed partial class SessionTabViewModel : ObservableObject
         Func<ConnectionNode, CredentialVault>? vaultForReconnect = null, Func<ConnectionNode, ConnectionNode?>? liveEntry = null)
     {
         Connection = connection;
-        IsTransient = isTransient;
+        _isTransient = isTransient;
         _vaultForReconnect = vaultForReconnect ?? (_ => vault);
         _liveEntry = liveEntry ?? (c => c);
         Settings = SettingsResolver.Resolve(connection);
@@ -36,7 +36,11 @@ public sealed partial class SessionTabViewModel : ObservableObject
     public Guid TabId { get; } = Guid.NewGuid();
     public ConnectionNode Connection { get; private set; }
     /// <summary>Quick-Connect-Session, die (noch) nicht im Baum gespeichert ist.</summary>
-    public bool IsTransient { get; }
+    public bool IsTransient { get => _isTransient; private set => SetProperty(ref _isTransient, value); }
+    private bool _isTransient;
+
+    /// <summary>Quick-Connect wurde als Verbindung gespeichert (HD-12) – ab jetzt ein normaler Tab.</summary>
+    public void MarkSaved() => IsTransient = false;
     /// <summary>Effektive Einstellungen (Vererbung + Defaults), aufgelöst beim Öffnen und vor jedem erneuten Verbinden.</summary>
     public ConnectionSettings Settings { get; private set; }
     /// <summary>Zugangsdaten passend zu <see cref="Settings"/> – nie aus einem älteren Stand des Eintrags (HD-02).</summary>

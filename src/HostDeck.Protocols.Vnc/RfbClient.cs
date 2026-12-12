@@ -20,7 +20,10 @@ public sealed class RfbClient : IAsyncDisposable
     private const int EncRaw = 0, EncCopyRect = 1, EncHextile = 5, EncZrle = 16, EncDesktopSize = -223;
 
     private TcpClient? _tcp;
-    private Stream? _stream;
+    // HD-11: getrennte Lese-/Schreibwege. Ein gemeinsamer BufferedStream serialisiert ReadAsync/WriteAsync – solange der
+    // Empfang auf Serverdaten wartet, hingen Tastatur- und Mauseingaben fest (bzw. scheiterten am Zurückspulen des Lesepuffers).
+    private Stream? _stream;       // Lesen (gepuffert)
+    private Stream? _writeStream;  // Schreiben (direkt, ganze Nachrichten)
     private CancellationTokenSource? _cts;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly object _fbLock = new();
@@ -65,7 +68,9 @@ public sealed class RfbClient : IAsyncDisposable
         {
             await tcp.ConnectAsync(host, port, connectCts.Token).ConfigureAwait(false);
             _tcp = tcp;
-            _stream = new BufferedStream(tcp.GetStream(), 64 * 1024);
+            var network = tcp.GetStream();
+            _stream = new BufferedStream(network, 64 * 1024);
+            _writeStream = network;
             await HandshakeAsync(passwordProvider, connectCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -515,14 +520,13 @@ public sealed class RfbClient : IAsyncDisposable
 
     private async Task WriteAsync(byte[] data, CancellationToken ct)
     {
-        if (_stream is null) return;
+        if (_writeStream is not { } stream) return;
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await _stream.WriteAsync(data, ct).ConfigureAwait(false);
-            await _stream.FlushAsync(ct).ConfigureAwait(false);
+            await stream.WriteAsync(data, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or NotSupportedException) { }
         finally { _writeLock.Release(); }
     }
 
@@ -559,6 +563,7 @@ public sealed class RfbClient : IAsyncDisposable
         _tcp?.Dispose();
         _zrle?.Dispose();
         _stream = null;
+        _writeStream = null;
         _tcp = null;
         return ValueTask.CompletedTask;
     }

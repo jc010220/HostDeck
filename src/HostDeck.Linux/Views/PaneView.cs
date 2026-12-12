@@ -141,6 +141,8 @@ public sealed class PaneView : Border
         void Refresh()
         {
             title.Text = tab.Title;
+            transient.IsVisible = tab.IsTransient;
+            ToolTip.SetTip(border, tab.ToolTip);
             dot.IsVisible = tab.HasEngine;
             dot.Fill = tab.State switch
             {

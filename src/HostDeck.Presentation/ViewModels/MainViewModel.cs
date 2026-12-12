@@ -37,6 +37,7 @@ public sealed partial class MainViewModel : ObservableObject
         SessionTree.Moved += OnTreeItemsMoved;
         SessionTree.IsLocked = IsReadOnlyTeamNode;
         SessionTree.IsLockedDestination = IsReadOnlyTeamDestination;
+        SessionTree.MustStayTopLevel = n => n is FolderNode f && f.Extensions.ContainsKey(Core.Sync.TreeMerge.TeamContainerKey);
         FocusedWorkspace = Workspace;
         Workspace.PropertyChanged += (_, e) =>
         {
@@ -70,9 +71,16 @@ public sealed partial class MainViewModel : ObservableObject
         var fullVault = vault;
         if (!transient && !ConfirmTeamTarget(connection, vault)) vault = new CredentialVault();
         // HD-02: Vor jedem erneuten Verbinden Ziel erneut prüfen (Eintrag kann inzwischen bearbeitet/synchronisiert sein)
-        var tab = new SessionTabViewModel(connection, vault, transient,
-            live => transient || ConfirmTeamTarget(live, fullVault) ? fullVault : new CredentialVault(),
-            stale => transient && stale.Parent is null ? stale : FindConnection(stale.Id) ?? stale);
+        SessionTabViewModel? self = null;
+        var tab = self = new SessionTabViewModel(connection, vault, transient,
+            live =>
+            {
+                // Noch flüchtig ⇒ ohne Vault; als Verbindung gespeichert (HD-12) ⇒ wie jeder andere Eintrag
+                if (self!.IsTransient) return fullVault;
+                var reconnectVault = transient ? SessionTree.Tree.Vault : fullVault;
+                return ConfirmTeamTarget(live, reconnectVault) ? reconnectVault : new CredentialVault();
+            },
+            stale => self!.IsTransient && stale.Parent is null ? stale : FindConnection(stale.Id) ?? stale);
         tab.ActionRequested += OnTabAction;
         tab.EndedNormally += t =>
         {
@@ -824,7 +832,19 @@ public sealed partial class MainViewModel : ObservableObject
     private void SaveTransientSession(SessionTabViewModel? tab)
     {
         if (tab is not { IsTransient: true }) return;
-        SessionTree.Add(tab.Connection);
+        if (tab.Connection.Parent is null) // nie denselben Knoten zweimal einhängen (HD-12)
+        {
+            var c = tab.Connection;
+            var port = Core.Inheritance.SettingsResolver.Resolve(c).Port;
+            var twin = SessionTree.Tree.Connections.FirstOrDefault(x => x != c
+                && string.Equals(x.Hostname, c.Hostname, StringComparison.OrdinalIgnoreCase)
+                && Core.Inheritance.SettingsResolver.Resolve(x) is var r && r.Protocol == c.Settings.Protocol && r.Port == port);
+            if (twin is not null && !_dialogs.Confirm("Save connection",
+                    $"“{twin.Path}” already connects to {c.Hostname}:{port}.\n\nSave another entry anyway?"))
+                return;
+            SessionTree.Add(c);
+        }
+        foreach (var other in AllTabs.Where(t => t.IsTransient && t.Connection == tab.Connection).ToList()) other.MarkSaved();
         StatusText = $"“{tab.Connection.Name}” saved";
     }
 

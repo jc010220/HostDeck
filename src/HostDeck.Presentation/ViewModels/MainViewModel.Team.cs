@@ -371,6 +371,14 @@ public sealed partial class MainViewModel
                 return false;
             }
 
+            // HD-17: DPAPI-geschützte Datei nur lesend verbinden – nie mit schwächerem Schutz zurückschreiben
+            if (TeamLibraryFile.ProtectionProblem(snapshot.Info) is { } protection && !readOnly)
+            {
+                readOnly = true;
+                _dialogs.ShowInfo("Library", protection);
+                AppLog.Info("Library connected read-only: DPAPI-protected file.");
+            }
+
             var tree = SessionTree.Tree;
             var personal = new Dictionary<Guid, Guid?>();
             var existing = ContainerOf(target);
@@ -773,6 +781,17 @@ public sealed partial class MainViewModel
                     _store.WriteDocument(lib.Doc(TeamPasswordDocument), "");
                 }
 
+                // HD-17: Datei wurde (z. B. in mRemoteNG) auf DPAPI umgestellt ⇒ ab jetzt nur lesend, nie schwächer zurückschreiben
+                if (TeamLibraryFile.ProtectionProblem(remote.Info) is { } protection && !lib.ReadOnly)
+                {
+                    lib.ReadOnly = true;
+                    SaveSettings();
+                    AppLog.Info($"Library '{name}': DPAPI-protected file – switched to read-only.");
+                    _dialogs.ShowInfo(name, protection); // einmalig, auch beim Hintergrundabgleich: Schutzstufe hat sich geändert
+                    UpdateTeamStatus(lib, "DPAPI-protected file – read-only");
+                    return false;
+                }
+
                 var merge = TreeMerge.Merge(baseline, mine, remote.Children);
                 if (write && merge.Conflicts.Count > 0 && interactive)
                 {
@@ -812,6 +831,13 @@ public sealed partial class MainViewModel
                     catch (TeamFileChangedException)
                     {
                         continue; // jemand war schneller ⇒ neu einlesen und erneut zusammenführen
+                    }
+                    catch (TeamFileProtectionException ex)
+                    {
+                        UpdateTeamStatus(lib, "not written – protection would be weakened");
+                        AppLog.Info($"Library '{name}': write refused (HD-17).");
+                        if (interactive) _dialogs.ShowError(name, ex.Message + "\n\nYour changes are kept locally.");
+                        return false;
                     }
                     catch (TeamFileLockedException ex)
                     {

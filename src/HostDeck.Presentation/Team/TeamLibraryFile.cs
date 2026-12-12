@@ -18,6 +18,12 @@ public sealed record TeamSnapshot(
 /// <summary>Die Datei wurde zwischen Lesen und Schreiben von jemand anderem geändert ⇒ neu zusammenführen.</summary>
 public sealed class TeamFileChangedException() : Exception("The team file has been changed in the meantime.");
 
+/// <summary>
+/// HD-17: Die Datei ist so geschützt, dass HostDeck sie nicht gleichwertig zurückschreiben kann (Windows-DPAPI).
+/// Sie wird nie stillschweigend mit schwächerem Schutz (öffentlicher mRemoteNG-Standardschlüssel) neu geschrieben.
+/// </summary>
+public sealed class TeamFileProtectionException(string message) : Exception(message);
+
 /// <summary>Jemand anderes schreibt gerade.</summary>
 public sealed class TeamFileLockedException(string holder) : Exception($"The team file is being saved by {holder} right now. Please try again in a moment.")
 {
@@ -83,6 +89,7 @@ public static class TeamLibraryFile
     public static (string Hash, IReadOnlyList<TreeNode> Written) Write(string path, IEnumerable<TreeNode> children, ConfConsFileInfo format, string? password,
         string expectedHash, Action<byte[]>? backupPrevious)
     {
+        if (ProtectionProblem(format) is { } problem) throw new TeamFileProtectionException(problem);
         var tree = new ConnectionTree();
         foreach (var child in children) tree.Root.Add(TreeMerge.CopyWithIds(child, includePersonal: false));
 
@@ -93,7 +100,8 @@ public static class TeamLibraryFile
             Engine = format.Engine ?? Import.MRemoteNG.Crypto.ConfConsCipherEngine.AES,
             Mode = format.Mode ?? Import.MRemoteNG.Crypto.ConfConsCipherMode.GCM,
             KdfIterations = format.KdfIterations ?? Import.MRemoteNG.Crypto.ConfConsDefaults.DefaultKdfIterations,
-            FullFileEncryption = format.FullFileEncryption,
+            // HD-17: alte Vollverschlüsselung (vor 2.6) bleibt vollverschlüsselt – nie Klartext-XML daraus machen
+            FullFileEncryption = format.FullFileEncryption || format.LegacyFullFileEncryption,
         });
         var xml = exporter.Export(tree);
         var bytes = new UTF8Encoding(false).GetBytes(xml);
@@ -126,6 +134,15 @@ public static class TeamLibraryFile
         }
         return (HashOf(bytes), written);
     }
+
+    /// <summary>
+    /// HD-17: Grund, warum diese Datei nicht geschrieben werden darf, ohne ihren Schutz abzuschwächen – sonst <c>null</c>.
+    /// </summary>
+    public static string? ProtectionProblem(ConfConsFileInfo format) => format.DpapiProtected
+        ? "The library file is protected with Windows DPAPI (bound to one Windows account). HostDeck cannot write it with " +
+          "the same protection and never rewrites it with weaker protection, so it is used read-only. To share and edit it, " +
+          "set a master password for it in mRemoteNG."
+        : null;
 
     public static string HashOf(byte[] content) => Convert.ToHexString(SHA256.HashData(content));
 

@@ -5,8 +5,8 @@ Baseline 1.2.5 (`818949f`). Work happens on the local branch `security-hardening
 | Milestone | Content | Status |
 |---|---|---|
 | M1 | HD-01 … HD-06, regression tests, full build (Windows + Linux) and full test suite | **Done** – all six VERIFIED; 523 tests: 519 passed, 4 skipped (VNC server/Linux pty, as before), 0 failed |
-| M2 | HD-07 … HD-20: validate each against the code, regression test, fix | Next |
-| M3 | Team sync: conflict handling, versioning, backup/restore, multi-user tests | Open |
+| M2 | HD-07 … HD-20: validate each against the code, regression test, fix | **Done**: 13 VERIFIED (HD-13 signing BLOCKED; HD-17 Windows and HD-19 real logind NOT TESTED), HD-07 FIXED without a red baseline test; 596 tests: 592 passed, 4 skipped (VNC server), 0 failed |
+| M3 | Team sync: conflict handling, versioning, backup/restore, multi-user tests | Next |
 | M4 | Policies, audit log (local, **not** tamper-proof), app lock, protocol security, security overview, distribution and update integrity | Open |
 | M5 | Optional central team service: ADR, roles, server-side enforcement (design only unless approved) | Open |
 | M6 | Performance, UI and integration tests, documentation, final audit, release matrix | Open |
@@ -28,3 +28,33 @@ Baseline 1.2.5 (`818949f`). Work happens on the local branch `security-hardening
 - **Open follow-ups from M1:**
   - Start the team library and online check after a rebuild without a restart.
   - Show the Linux drive notice in the UI.
+
+## Interim report M2
+
+- **Fixed and proven by tests (red against the baseline, green after the fix):**
+  - HD-08: paste with a trailing line break in Multi-Exec.
+  - HD-09: backups of vault-only databases and DB/key pairing.
+  - HD-10: library root moved into a folder.
+  - HD-11: VNC input blocked by reads.
+  - HD-12: saved quick-connect.
+  - HD-13: no update checks or downloads when disabled.
+  - HD-14: full snippet preview.
+  - HD-15: MFA prompts.
+  - HD-16: transactional restore.
+  - HD-17: no DPAPI/legacy downgrade.
+  - HD-18: password change covers snippets, backups and versions.
+  - HD-19: Linux lock via logind.
+  - HD-20: SFTP partial failures.
+- **Fixed, tests green, no red baseline test:** HD-07, dialogs while locked. The gap was shown by code inspection only.
+- **BLOCKED / NOT TESTED in this environment:**
+  - Code-signing certificates for updates (HD-13): none exist, and none were invented.
+  - Windows DPAPI path (HD-17) and Windows UI flows in general: no Windows host.
+  - Real systemd-logind / desktop lock (HD-19): container without logind. Tested against a private dbus-daemon.
+  - Real MFA server (HD-15): tested against a real sshd with PAM keyboard-interactive (password only).
+  - Multi-user tests on an SMB share: no test share.
+- **New dependency:** `Tmds.DBus.Protocol` 0.94.1, now referenced explicitly. Avalonia already shipped it on Linux, so it is new only in the Windows build output.
+- **Builds:** Windows app (Debug, `EnableWindowsTargeting`) and Linux app (Release): 0 warnings, 0 errors.
+- **Follow-ups found during M2:**
+  - Take a logind delay inhibitor before suspend (HD-19).
+  - Folder upload/download over SFTP (HD-20).
+  - Show the Linux RDP drive notice in the UI (from M1).

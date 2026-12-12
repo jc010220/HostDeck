@@ -23,20 +23,20 @@ the fix, the old code path was exercised through a compatible subset of the test
 | HD-04 | RDP certificate check runs on the emptied import tree after a merge | Medium | VERIFIED |
 | HD-05 | Background team sync loses unresolved conflicts; KeepMine later overwrites others silently | High | VERIFIED |
 | HD-06 | Linux FreeRDP shares the whole home directory for a restricted drive selection | High | VERIFIED |
-| HD-07 | Actions possible while the app is locked | High | OPEN (M2) |
-| HD-08 | Paste policy: trailing newline in Multi-Exec bypasses confirmation | Medium | OPEN (M2) |
-| HD-09 | Backups skip vault-only databases; key/backup pairing; retention | Medium | OPEN (M2) |
-| HD-10 | Moving a team library root into a normal folder loses the link | Medium | OPEN (M2) |
-| HD-11 | RfbClient: input blocks while a read waits | Medium | OPEN (M2) |
-| HD-12 | Saved quick-connect stays marked transient; duplicates | Low | OPEN (M2) |
-| HD-13 | Update service: "auto-update off" must mean no checks/downloads; signing/trust model | High | OPEN (M2) |
-| HD-14 | Shared snippet preview is incomplete | Medium | OPEN (M2) |
-| HD-15 | SSH keyboard-interactive/MFA: first hidden prompt is not necessarily the password | Medium | OPEN (M2) |
-| HD-16 | Restore must use exactly the validated backup; atomic and reversible | High | OPEN (M2) |
-| HD-17 | DPAPI-protected mRemoteNG files must not be silently weakened | Medium | OPEN (M2) |
-| HD-18 | Team password change must cover all files (library, snippets, caches) | High | OPEN (M2) |
-| HD-19 | Linux app lock integration (session lock, suspend) | Medium | OPEN (M2) |
-| HD-20 | SFTP partial failures reported as success | Low | OPEN (M2) |
+| HD-07 | Actions possible while the app is locked | High | FIXED (no red baseline test – see entry) |
+| HD-08 | Paste policy: trailing newline in Multi-Exec bypasses confirmation | Medium | VERIFIED |
+| HD-09 | Backups skip vault-only databases; key/backup pairing; retention | Medium | VERIFIED |
+| HD-10 | Moving a team library root into a normal folder loses the link | Medium | VERIFIED |
+| HD-11 | RfbClient: input blocks while a read waits | Medium | VERIFIED |
+| HD-12 | Saved quick-connect stays marked transient; duplicates | Low | VERIFIED |
+| HD-13 | Update service: "auto-update off" must mean no checks/downloads; signing/trust model | High | VERIFIED (code); signing BLOCKED |
+| HD-14 | Shared snippet preview is incomplete | Medium | VERIFIED |
+| HD-15 | SSH keyboard-interactive/MFA: first hidden prompt is not necessarily the password | Medium | VERIFIED |
+| HD-16 | Restore must use exactly the validated backup; atomic and reversible | High | VERIFIED |
+| HD-17 | DPAPI-protected mRemoteNG files must not be silently weakened | Medium | VERIFIED (Linux); Windows DPAPI path NOT TESTED |
+| HD-18 | Team password change must cover all files (library, snippets, caches) | High | VERIFIED |
+| HD-19 | Linux app lock integration (session lock, suspend) | Medium | VERIFIED (D-Bus level); real logind/desktop NOT TESTED |
+| HD-20 | SFTP partial failures reported as success | Low | VERIFIED |
 
 ---
 
@@ -154,7 +154,294 @@ the fix, the old code path was exercised through a compatible subset of the test
   - "All drives" still shares the entire home directory. A per-folder selection for Linux is a possible enhancement.
   - The notice is only in the log and not in the UI.
 
-## HD-07 … HD-20
+## HD-07 – Actions possible while the app is locked
 
-Reported in the assignment. Validation, regression tests and fixes are scheduled for Milestone 2. The entries are completed here as soon as
-each finding has been checked against the code.
+- **Status:** FIXED. The wrapper is covered by tests, but no test fails against the baseline (see "Baseline proof").
+- **Priority:** High
+- **Components:** new `LockAwareDialogService`, `AppLockState`, `MainViewModel.IsLocked`/`Unlocked`, Windows `App.xaml.cs`, Linux `App.cs`, Linux `RdpView`.
+- **Description:** While the lock screen was shown, background work could still open dialogs and get answers. Examples:
+  - team sync errors;
+  - host-key questions on an automatic reconnect;
+  - the update restart question;
+  - FreeRDP password and certificate prompts on Linux.
+  Global hotkeys were already gated by `MayAct()`.
+- **Impact:** Someone at an unattended, locked workstation could accept a host key or a certificate, enter credentials or trigger actions without the master password.
+- **Fix:**
+  - Both apps wrap their dialog service in `LockAwareDialogService`.
+  - While locked, every question returns the safe answer and nothing is shown:
+    - Confirm → No, host key → Reject;
+    - prompts, file pickers and password dialogs → cancelled;
+    - edit dialogs → not saved; vault manager → no-op.
+  - Information and error messages are deferred and shown after unlock (at most the last 10).
+  - Each suppression is logged with its kind only, no content.
+  - On Linux, FreeRDP password prompts are cancelled while locked and certificate prompts are answered "N".
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2LockTests.cs` (4).
+- **Baseline proof:**
+  - The gap was established by code inspection: every dialog call went straight to the platform dialog service.
+  - A baseline run of the closest view-model test (import while locked) did **not** fail at 1.2.5: that fixture triggers no question.
+  - There is therefore no red-first proof, and the status stays FIXED.
+- **Residual risk:**
+  - Windows mstscax (ActiveX RDP) certificate and credential dialogs belong to the operating system and are **not** suppressed.
+  - Sessions keep running behind the lock screen by design.
+
+## HD-08 – Multi-Exec: a trailing line break bypasses the paste confirmation
+
+- **Status:** VERIFIED
+- **Priority:** Medium
+- **Components:** `Terminal/PastePolicy.cs`
+- **Description:** With Multi-Exec active, a single line ending in a line break (`reboot\n`) was pasted into **all** sessions without asking. It also ran there immediately.
+- **Impact:** One accidental paste runs a command on every connected server.
+- **Fix:**
+  - `ContainsLineBreak` treats CR, LF, NEL, U+2028 and U+2029 as line breaks.
+  - With Multi-Exec, a line break always forces the confirmation.
+  - The dialog says "ends with a line break – it is executed immediately".
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2PasteTests.cs`. The U+2028 case is built with `(char)0x2028`.
+- **Baseline proof:** run in a worktree at `818949f`. The 4 trailing-line-break cases and the U+2028 case fail; the unchanged single-session cases pass.
+- **Residual risk:** with a single session, an explicit one-line paste with a line break still runs without asking. This is unchanged behaviour, identical to common terminals.
+
+## HD-09 – Automatic backups: vault-only databases, DB/key pairing, retention
+
+- **Status:** VERIFIED
+- **Priority:** Medium
+- **Components:** `EncryptedConnectionStore.BackupTo`, `Desktop/BackupService.cs`
+- **Description:**
+  - Databases that contained only vault entries were never backed up.
+  - A failed key copy could leave a backup without its key file, which cannot be restored.
+  - Retention left `-wal` files behind.
+  - The backup age was read from the file date. On Windows, `File.Copy` keeps the date of the source, so a fresh backup could look old.
+- **Fix:**
+  - A backup runs when connections + credentials > 0.
+  - DB, WAL fallback and key are written as `.partial` files and then moved in a fixed order: key → WAL → DB. Leftover `.partial` files are cleaned up on failure.
+  - Retention also deletes `-wal`.
+  - `List()` only counts complete pairs.
+  - The backup time is parsed from the file name (`yyyyMMdd-HHmmss`), with the file date as fallback.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2BackupTests.cs` (5).
+- **Baseline proof:** run in a worktree at `818949f`.
+  - "vault-only is backed up" fails.
+  - "failed key copy leaves no backup without key" fails.
+  - The time-from-name test needs the new `TimeOf` API. The mtime behaviour itself is Windows-specific and was not reproduced on Linux.
+- **Residual risk:** backups are as safe as their folder. A synced cloud folder copies encrypted files, which is intended, but it also copies the key file next to them, which is protected only by the master password.
+
+## HD-10 – A library root moved into a normal folder loses its link
+
+- **Status:** VERIFIED
+- **Priority:** Medium
+- **Components:** `SessionTreeViewModel.CanMove`/`MustStayTopLevel`, `MainViewModel.Team.RestoreNestedLibraryFolders`
+- **Description:** A team library folder could be dragged into a normal folder. The next sync no longer found it at the top level, treated the library as removed and disconnected it.
+- **Fix:**
+  - Library folders must stay at the top level; moving them inside the top level is still allowed.
+  - Libraries nested by older versions are moved back to the top level when the team library starts.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2LibraryRootTests.cs` (2).
+- **Baseline proof:** temporary revert of the repair → the nested-library test fails.
+- **Residual risk:** none known.
+
+## HD-11 – VNC: input blocks while a read waits
+
+- **Status:** VERIFIED
+- **Priority:** Medium
+- **Components:** `Protocols.Vnc/RfbClient.cs`
+- **Description:** Reads and writes used the same `BufferedStream`. Key and pointer events waited until the server sent the next frame, and could hang completely on a quiet server.
+- **Fix:** reads go through a `BufferedStream`; writes go directly to the `NetworkStream`, so input is never blocked behind a pending read.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2VncInputTests.cs`, with a silent synthetic RFB 3.8 server.
+- **Baseline proof:** temporary revert → the test times out.
+- **Residual risk:** the real-server VNC integration tests are skipped in this environment (no VNC server configured).
+
+## HD-12 – A saved quick-connect stays transient; duplicates
+
+- **Status:** VERIFIED
+- **Priority:** Low
+- **Components:** `SessionTabViewModel.IsTransient`/`MarkSaved`, `MainViewModel.SaveTransientSession`, `CreateTab` reconnect resolver, Linux `PaneView`
+- **Description:**
+  - After "save connection", the tab stayed marked transient.
+  - A reconnect still used the quick-connect node and the full vault instead of the saved entry.
+  - Saving the same host twice created duplicates.
+- **Fix:**
+  - The tab is marked saved, so all tabs sharing the node follow the saved entry.
+  - If an equivalent entry exists (same host, protocol and port), HostDeck asks first.
+  - The Linux tab header updates.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2QuickConnectSaveTests.cs` (3).
+- **Baseline proof:** temporary revert → the tests fail.
+- **Residual risk:** none known.
+
+## HD-13 – Update service: "auto-update off" must mean no checks and no downloads
+
+- **Status:** VERIFIED for the code change. The signing and trust model is **BLOCKED** on missing production certificates; this is a deployment item.
+- **Priority:** High
+- **Components:** `Desktop/UpdateService.cs`
+- **Description:** With auto-update disabled, saving the settings still started an update check, which contacted the update source and could download a package.
+- **Fix:**
+  - `UpdateService.Decide(autoUpdate, interactive)` → `None` / `CheckAndAskBeforeDownload` / `CheckAndDownload`.
+  - With auto-update off, background paths do nothing and no source is contacted.
+  - A manual check asks before downloading.
+  - If Velopack is not installed (tests, portable use), the update manager is treated as absent instead of throwing.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2UpdateTests.cs` (5).
+- **Baseline proof:** temporary revert → the tests fail.
+- **Trust model (honest):**
+  - Velopack checks package hashes from the same release feed. This provides **integrity against transport errors, not authenticity**: whoever can write to the feed can publish a matching hash.
+  - HTTP sources are rejected.
+  - A file-share feed is trusted by anyone with write access to that share.
+  - Authenticode/code-signing certificates and a signing key are **not** present. None were invented.
+  - Signed releases and a pinned publisher check need a real certificate → BLOCKED until the owner provides one (see `ENTERPRISE_READINESS.md`).
+- **Residual risk:** as described in the trust model above.
+
+## HD-14 – The shared snippet preview is incomplete
+
+- **Status:** VERIFIED
+- **Priority:** Medium
+- **Components:** new `Presentation/Snippets/SnippetPreview.cs`, `MainViewModel.Team.ConfirmTeamSnippet`
+- **Description:** Before running a new or changed shared snippet, the confirmation showed only the first 600 characters. A command hidden after padding, or behind invisible or bidirectional control characters, was not visible.
+- **Fix:**
+  - The full command is shown with numbered lines.
+  - Invisible characters (`<U+200B>`, BiDi overrides, BOM and others) are shown as visible markers; control characters are shown visibly.
+  - The preview states the line and character count, whether Enter is sent, and whether Multi-Exec sends it to **all** sessions.
+  - Snippets longer than 4,000 characters are refused instead of truncated.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2SnippetPreviewTests.cs` (5, including a two-user team test).
+- **Baseline proof:** restoring the old 600-character confirmation → the team test fails.
+- **Residual risk:** the user still has to read the preview. Personal snippets are not confirmed, which is intended.
+
+## HD-15 – SSH keyboard-interactive/MFA: the first hidden prompt is not necessarily the password
+
+- **Status:** VERIFIED
+- **Priority:** Medium
+- **Components:** `Protocols.Ssh/SshSession.cs` (`KeyboardInteractiveResponder`, `SshTerminalSession.ConnectAsync`)
+- **Description:** Every hidden keyboard-interactive prompt counted as a password prompt. A server that asked for an OTP or verification code first received the **stored password** as the OTP answer. An interactively typed MFA code could also be kept as the "password" for the SFTP connection.
+- **Impact:** The password is sent in the wrong field and can end up in MFA or PAM logs. The MFA flow fails, and locked-out accounts are possible.
+- **Fix:**
+  - Prompts are classified as Password, OneTimeCode or Other.
+  - OTP, token, passcode, PIN, Duo and verification wording counts as a one-time code. "One-time password" is a one-time code, not a password.
+  - Password-change wording ("New password", "Retype", "current password") and unlabelled hidden prompts go to the user.
+  - The stored password is sent at most once, and only to a clear password prompt.
+  - Only a real password answer is kept for SFTP.
+- **Regression tests:**
+  - `tests/HostDeck.Tests/Security/M2SshMfaTests.cs` (17, including classification).
+  - `SshIntegrationTests.HD15_keyboard_interactive_only_server_gets_the_stored_password_without_asking`, against a real `sshd` with `KbdInteractiveAuthentication yes` + PAM. The server log shows "Accepted keyboard-interactive/pam".
+- **Baseline proof:** old condition (`!IsEchoed || "passw"`) → 3 tests fail.
+- **Residual risk:**
+  - The classification is wording-based. An unusual server text can still be misclassified; the fallback is "ask the user".
+  - A real MFA server (TOTP/Duo) was not available: BLOCKED for an end-to-end MFA test.
+
+## HD-16 – Restore must use exactly the validated backup, atomically and reversibly
+
+- **Status:** VERIFIED
+- **Priority:** High
+- **Components:** new `Desktop/RestoreTransaction.cs` (`RestoreStaging`, `RestoreTransaction`), Windows `App.RestoreBackup`, Linux `BackupRestore`, start-up of both apps
+- **Description:**
+  - The backup was validated in a temporary copy, but the **original file** was copied again later. A file changed in between (on a share, or by retention) was installed unvalidated.
+  - The current DB/WAL/SHM were deleted first, then DB and key were copied one after the other. A failure in between left a DB without a matching key, or no database at all.
+  - Backups with a WAL sidecar (HD-09 fallback) were restored without their WAL, so data was missing.
+- **Fix:**
+  - The backup, its key and its WAL are copied into `restore-staging-*` next to the database, which is the same volume.
+  - That copy is unlocked and loaded, then sealed with SHA-256.
+  - `Commit` re-checks the hashes, writes a journal, and **moves** the old files to `restore-rollback-*`.
+  - It then moves the staged files into place and verifies them.
+  - On any error, the old files are put back immediately.
+  - On a crash, `RecoverInterrupted` (called before the database is opened) rolls back an unfinished restore, or cleans up a finished one.
+  - The "BeforeRestore" safety backup is still created first.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2RestoreTests.cs` (12):
+  - the backup is swapped after validation;
+  - the staging copy is tampered with;
+  - a copy that was never validated is committed;
+  - failures at 4 steps;
+  - crashes at 3 steps;
+  - a crash after commit;
+  - a WAL sidecar.
+- **Baseline proof:**
+  - The old flow lives in UI code and is not executable in tests. The TOCTOU and the non-atomic swap were established by code inspection.
+  - Disabling the WAL copy → the WAL test fails.
+- **Residual risk:**
+  - Windows UI flow not run interactively.
+  - A crash during the rollback itself leaves the journal; the next start retries.
+  - An unreadable journal is left for manual inspection and is logged.
+
+## HD-17 – DPAPI-protected mRemoteNG files must not be silently weakened
+
+- **Status:** VERIFIED on Linux for the file layer. The Windows DPAPI view-model path is NOT TESTED: it needs Windows to decrypt.
+- **Priority:** Medium
+- **Components:** `Presentation/Team/TeamLibraryFile.cs`, `MainViewModel.Team` (connect, sync)
+- **Description:**
+  - A library file protected with Windows DPAPI (`KeyProtection="Dpapi"`) was written back on the next save with the **public mRemoteNG default key**. Every password in it became readable for anyone with file access.
+  - Old (pre-2.6) fully encrypted files were rewritten as plain XML with only the password fields encrypted, which exposed hostnames and structure.
+- **Fix:**
+  - `TeamLibraryFile.Write` refuses DPAPI files (`TeamFileProtectionException`).
+  - Connecting such a file switches the library to read-only and explains why. The same happens if a connected file later becomes DPAPI.
+  - Legacy fully encrypted files stay fully encrypted.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2DpapiDowngradeTests.cs` (3).
+- **Baseline proof:** removing both guards → "DPAPI never rewritten" and "legacy stays fully encrypted" fail.
+- **Residual risk:**
+  - DPAPI files cannot be edited in HostDeck. The way out is to set a master password in mRemoteNG.
+  - Local changes made before a file became DPAPI are not written.
+
+## HD-18 – A team password change must cover all files
+
+- **Status:** VERIFIED
+- **Priority:** High
+- **Components:** `MainViewModel.Team.SetTeamPassword`/`RemoveTeamPassword`/snippet sync, `TeamSnippetFile.Reencrypt`, `TeamLibraryFile.ReencryptContent`, `TeamBackup.ReencryptAll`
+- **Description:**
+  - After "set library password", the snippet file was re-encrypted on a best-effort basis: a failure was only logged, while the user was told everything was protected.
+  - The read and the rewrite were not under one lock, so a colleague's change in between could be lost.
+  - Daily, weekly and monthly backups and the version history on the share kept the **old** password. That is exactly what a password change after someone leaves the team is meant to stop.
+  - Local caches in the personal database are encrypted at rest with SQLCipher and are not affected.
+- **Fix:**
+  - The library file is re-encrypted as before.
+  - The snippet file is re-encrypted under one lock. If it is locked or unreachable, this is reported and retried at the next snippet sync.
+  - All backups and versions (XML and snippet JSON) are re-encrypted atomically.
+  - Files that cannot be opened with the previous password are **listed** with their folder and a deletion hint.
+  - The final dialog reports each part separately.
+  - Removing the password never downgrades existing backups.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2TeamPasswordChangeTests.cs` (3).
+- **Baseline proof:** disabling the backup re-encryption and the snippet retry → all 3 fail.
+- **Residual risk:**
+  - Copies outside HostDeck's folders (users' own copies, share snapshots, cloud history) cannot be reached. A password change cannot revoke what a former member already copied; only rotating the device passwords stored in the file helps.
+  - Colleagues who are offline keep their local caches until their next sync.
+
+## HD-19 – Linux app lock: desktop session lock and suspend
+
+- **Status:** VERIFIED at the D-Bus level. A real logind on a desktop is NOT TESTED: the container has no systemd-logind.
+- **Priority:** Medium
+- **Components:** new `Desktop/LogindLockMonitor.cs`, Linux `Services/LockService.cs`, Windows `Services/LockService.cs`, settings texts
+- **Description:** The Linux settings offered "Lock when the desktop session is locked", but nothing was implemented. The option had no effect, and HostDeck stayed unlocked behind a locked desktop and across suspend.
+- **Fix:**
+  - HostDeck listens on the system bus via `Tmds.DBus.Protocol`. This is the version Avalonia already ships; it is now referenced explicitly.
+  - It reacts to:
+    - `Session.Lock` of its own session;
+    - `LockedHint = true` (GNOME/KDE);
+    - `Manager.PrepareForSleep(true)`.
+  - Only messages from the owner of `org.freedesktop.login1` count.
+  - Its own session is found via `GetSessionByPID`, with `XDG_SESSION_ID` as fallback.
+  - Without logind, HostDeck logs that the option is unavailable.
+  - Windows now also locks before sleep when "Lock when Windows is locked" is on.
+- **Regression tests:** `tests/HostDeck.Tests/Security/M2LogindLockTests.cs` (2), against a private `dbus-daemon`. They cover:
+  - signals from logind;
+  - signals from a foreign sender, which are ignored;
+  - another session's lock, which is ignored;
+  - LockedHint false/true;
+  - PrepareForSleep false/true;
+  - an unreachable bus.
+- **Baseline proof:**
+  - The baseline has no logind code; established by inspection.
+  - Removing the sender filter → the test fails, which proves foreign senders are rejected.
+- **Residual risk:**
+  - No logind delay inhibitor is taken, so on very fast suspends the lock window may only appear right after resume.
+  - Behaviour on real GNOME, KDE and other desktops was not tested.
+
+## HD-20 – SFTP partial failures reported as success
+
+- **Status:** VERIFIED
+- **Priority:** Low
+- **Components:** `SftpBrowserViewModel` (`TransferAsync`, `Summary`, `Report`, upload/download/delete), `SftpSession.UploadAsync`
+- **Description:**
+  - A multi-file transfer stopped at the first error, and the remaining files were never attempted.
+  - "N file(s) downloaded" was shown anyway.
+  - Selected folders were skipped silently.
+  - The result was overwritten by the "N entries" list status.
+  - An aborted upload left a truncated file under the target name.
+- **Fix:**
+  - Every item is attempted, and each failure is collected with its reason. A lost connection stops the batch and marks the rest as not started.
+  - "N file(s) …" appears only when all items succeeded. Otherwise the status reads "Only X of Y …" and a dialog lists the failures.
+  - The list is refreshed before the result is set.
+  - Uploads go to `.<name>.hostdeck-part` and are then renamed: atomic with `posix-rename`, otherwise delete + rename. The temporary file is removed on failure.
+- **Regression tests:** `tests/HostDeck.Tests/Ssh/M2SftpPartialFailureTests.cs` (3), two of them against the real test `sshd` in a private `/tmp` folder.
+- **Baseline proof:** upload test in a worktree at `818949f` → fails: the folder is not reported and the good file is never uploaded.
+- **Residual risk:**
+  - The fallback rename without `posix-rename` is not atomic: the old target is deleted first.
+  - Folder transfer is still not supported (now reported).

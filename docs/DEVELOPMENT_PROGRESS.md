@@ -5,7 +5,7 @@
 ## Repository state
 
 - Branch: `security-hardening` (local only – **not pushed**, no release). Baseline `818949f` (1.2.5).
-- Commits on the branch: see `git log 818949f..security-hardening`.
+- Commits: `git log --oneline 818949f..security-hardening`. There is one commit per finding group.
 - Push or release only after the owner explicitly approves.
 
 ## Done
@@ -13,38 +13,71 @@
 - Architecture inventory:
   - Projects: Core, Import.MRemoteNG, Storage, Protocols.Ssh/Rdp/Vnc, Presentation, Desktop, Terminal, App (WPF), Linux (Avalonia).
   - Storage: SQLCipher v4 via SQLite3MC, Argon2id key file, device unlock via DPAPI / Secret Service.
-- M1 complete. HD-01 … HD-06 are VERIFIED; see `SECURITY_AUDIT.md`.
+- M1 complete: HD-01 … HD-06 VERIFIED.
+- M2 complete:
+  - HD-08 … HD-20 VERIFIED, with the limits noted in `SECURITY_AUDIT.md`.
+  - HD-07 FIXED, without a red baseline test.
+  - Interim report in `SECURITY_ROADMAP.md`.
 
 ## Current task
 
-- M2: validate and fix HD-07 … HD-20.
+- M3: team sync – conflict handling, versioning, backup/restore, multi-user tests.
 
 ## Open tasks
 
-- M2 … M6 per `SECURITY_ROADMAP.md`.
+- M3 … M6 per `SECURITY_ROADMAP.md`.
 - Still to write: `THREAT_MODEL.md`, `ENTERPRISE_READINESS.md`, `SECURITY_MIGRATION.md`, and complete `SECURITY_TESTS.md`.
 - Final German report with release matrix.
 
-## Changed files (M1)
+## Changed files (M2)
 
-- `src/HostDeck.Storage/EncryptedConnectionStore.cs`: Rebuild, CountCredentials, robust BackupTo.
-- `src/HostDeck.Desktop/StoreAdapter.cs`, `src/HostDeck.Presentation/Services/Services.cs`: interface additions.
-- `src/HostDeck.Presentation/ViewModels/MainViewModel.cs`: rebuild flow, Persist emergency backup, HD-04, CreateTab reconnect resolver.
-- `src/HostDeck.Presentation/ViewModels/WorkspaceViewModel.cs`: `PrepareConnect`, pane → ActiveTab notification.
-- `src/HostDeck.Presentation/ViewModels/{Terminal,Rdp,Vnc}SessionViewModel.cs`: call `PrepareConnect`.
-- `src/HostDeck.Presentation/ViewModels/MainViewModel.Team.cs`: conflict status.
-- `src/HostDeck.Core/Sync/TreeMerge.cs`: keep the base for unresolved conflicts.
-- `src/HostDeck.Protocols.Rdp/FreeRdp.cs`, `src/HostDeck.Linux/Controls/RdpView.cs`: drive mapping.
-- Tests: `tests/HostDeck.Tests/Security/M1*.cs`; `Presentation/ViewModelTests.cs` (test doubles).
+- New: `Presentation/Services/LockAwareDialogService.cs`, `Presentation/Snippets/SnippetPreview.cs`, `Desktop/RestoreTransaction.cs`, `Desktop/LogindLockMonitor.cs`.
+- Changed:
+  - `Presentation/Terminal/PastePolicy.cs`
+  - `Storage/EncryptedConnectionStore.cs`
+  - `Desktop/{BackupService,UpdateService}.cs`
+  - `Presentation/ViewModels/{MainViewModel,MainViewModel.Team,WorkspaceViewModel,SessionTreeViewModel,TerminalSessionViewModel}.cs`
+  - `Presentation/Team/{TeamLibraryFile,TeamSnippetFile,TeamBackup}.cs`
+  - `Protocols.Ssh/{SshSession,SftpSession}.cs`
+  - `Protocols.Vnc/RfbClient.cs`
+  - Windows `App.xaml.cs`, `Services/LockService.cs`, `Views/SettingsWindow.xaml`
+  - Linux `App.cs`, `Services/{LockService,BackupRestore}.cs`, `Views/SettingsWindow.axaml`, `Controls/RdpView.cs`, `PaneView`
+  - `Directory.Packages.props`, `Desktop/HostDeck.Desktop.csproj` (Tmds.DBus.Protocol)
+- Tests:
+  - `tests/HostDeck.Tests/Security/M2*.cs`
+  - `tests/HostDeck.Tests/Ssh/M2SftpPartialFailureTests.cs`
+  - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
+  - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
 ## Known problems
 
 - Windows UI paths are tested only through the view models. There is no interactive Windows run.
+- HD-07 has no red baseline test.
+- HD-13 signing is BLOCKED (no certificate).
+
+## Test environment
+
+- Local sshd (synthetic user `hdtest`), started from the session scratchpad:
+  - `sshd_config` (port 2222: password and public key);
+  - `sshd_kbd_config` (port 2223: keyboard-interactive/PAM only).
+- Environment for the tests:
+  - `HOSTDECK_TEST_SSH=127.0.0.1:2222`
+  - `HOSTDECK_TEST_SSH_KBD=127.0.0.1:2223`
+  - `HOSTDECK_TEST_SSH_USER=hdtest`
+  - `HOSTDECK_TEST_SSH_PASSWORD`
+  - `HOSTDECK_TEST_SSH_KEYFILE`
+- The HD-19 tests start their own private `dbus-daemon` (skipped if it is missing).
 
 ## Test results (last run)
 
-- `dotnet test --project tests/HostDeck.Tests` with a local sshd: 523 total, 519 passed, 4 skipped, 0 failed.
+- `dotnet test --project tests/HostDeck.Tests` with both sshd instances: 596 total, 592 passed, 4 skipped (VNC server not configured), 0 failed.
+- Windows build (Debug, `EnableWindowsTargeting`) and Linux build (Release): 0 warnings, 0 errors.
 
 ## Next concrete step
 
-- HD-07: check every command or handler that can run while `IsLocked` is true (tree, tabs, multi-exec, snippets, team sync, hotkeys).
+- M3: inventory the team-sync behaviour as it is today:
+  - `TreeMerge` field- vs entry-level conflicts;
+  - version history;
+  - lock-file staleness (`TeamLibraryFile.StaleLock`);
+  - restore of team versions.
+- Then write multi-user tests with simulated concurrent writers on a local folder. Mark SMB-specific behaviour BLOCKED.

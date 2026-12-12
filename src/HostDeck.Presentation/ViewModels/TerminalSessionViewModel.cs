@@ -596,12 +596,16 @@ public sealed partial class SftpBrowserViewModel : ObservableObject, IAsyncDispo
         return folder is null ? Task.CompletedTask : DownloadToAsync(entries, folder);
     }
 
-    private async Task DownloadToAsync(IReadOnlyList<RemoteEntry?> entries, string folder)
+    internal async Task DownloadToAsync(IReadOnlyList<RemoteEntry?> entries, string folder)
     {
         if (_sftp is null) return;
         Directory.CreateDirectory(folder);
-        await TransferAsync(entries.Count, async (i, progress) => await _sftp.DownloadAsync(entries[i]!, folder, progress));
-        Status = $"{entries.Count} file(s) downloaded to {folder}";
+        // HD-20: Ordner werden (noch) nicht heruntergeladen – nicht still übergehen, sondern melden
+        var files = entries.OfType<RemoteEntry>().Where(e => !e.IsDirectory).ToList();
+        var skipped = entries.OfType<RemoteEntry>().Where(e => e.IsDirectory).Select(e => (e.Name, "folders are not downloaded")).ToList();
+        var sftp = _sftp;
+        var report = await TransferAsync(files.Select(f => f.Name).ToList(), (i, progress) => sftp.DownloadAsync(files[i], folder, progress), skipped);
+        Report("Download", "downloaded", report, $" to {folder}");
     }
 
     /// <summary>Upload, z. B. per Drag &amp; Drop aus dem Explorer.</summary>
@@ -609,16 +613,53 @@ public sealed partial class SftpBrowserViewModel : ObservableObject, IAsyncDispo
     {
         if (_sftp is null || localFiles.Count == 0) return;
         var files = localFiles.Where(File.Exists).ToList();
-        if (files.Count < localFiles.Count) Status = "Uploading folders is not supported yet – files only.";
-        await TransferAsync(files.Count, async (i, progress) => await _sftp.UploadAsync(files[i], Path, progress));
-        await NavigateAsync(Path);
+        var skipped = localFiles.Where(f => !File.Exists(f))
+            .Select(f => (System.IO.Path.GetFileName(f.TrimEnd('/', '\\')), Directory.Exists(f) ? "folders are not uploaded yet" : "file not found")).ToList();
+        var sftp = _sftp;
+        var target = Path;
+        var report = await TransferAsync(files.Select(f => System.IO.Path.GetFileName(f)).ToList(), (i, progress) => sftp.UploadAsync(files[i], target, progress), skipped);
+        await NavigateAsync(Path); // erst aktualisieren – die Liste setzt die Statuszeile, das Ergebnis soll stehen bleiben
+        Report("Upload", "uploaded", report, $" to {target}");
     }
 
-    private async Task TransferAsync(int count, Func<int, IProgress<TransferProgress>, Task> transfer)
+    /// <summary>HD-20: Ergebnis einer Sammelübertragung – Teilfehler sind kein Erfolg.</summary>
+    internal sealed record TransferReport(int Requested, int Succeeded, IReadOnlyList<(string Name, string Reason)> Failed,
+        IReadOnlyList<(string Name, string Reason)> Skipped, bool Cancelled)
+    {
+        public bool Complete => Failed.Count == 0 && Skipped.Count == 0 && !Cancelled;
+    }
+
+    /// <summary>Statuszeile – „N Datei(en) übertragen“ nur, wenn wirklich alle übertragen wurden.</summary>
+    internal static string Summary(string verb, TransferReport r, string where)
+    {
+        var total = r.Requested + r.Skipped.Count;
+        if (r.Complete) return $"{r.Succeeded} file(s) {verb}{where}";
+        var parts = new List<string>();
+        if (r.Failed.Count > 0) parts.Add($"{r.Failed.Count} failed");
+        if (r.Skipped.Count > 0) parts.Add($"{r.Skipped.Count} skipped");
+        if (r.Cancelled) parts.Add($"{r.Requested - r.Succeeded - r.Failed.Count} not started (cancelled)");
+        return $"Only {r.Succeeded} of {total} {verb}{where} – {string.Join(", ", parts)}";
+    }
+
+    private void Report(string title, string verb, TransferReport report, string where)
+    {
+        Status = Summary(verb, report, where);
+        if (report.Complete) return;
+        var lines = report.Failed.Select(f => $"• {f.Name}: {f.Reason}").Concat(report.Skipped.Select(f => $"• {f.Name}: skipped – {f.Reason}")).ToList();
+        _dialogs.ShowError($"{title} incomplete",
+            Status + "\n\n" + string.Join("\n", lines.Take(15)) + (lines.Count > 15 ? $"\n… and {lines.Count - 15} more" : ""));
+    }
+
+    private async Task<TransferReport> TransferAsync(IReadOnlyList<string> names, Func<int, IProgress<TransferProgress>, Task> transfer,
+        IReadOnlyList<(string, string)> skipped)
     {
         IsTransferring = true;
+        var failed = new List<(string, string)>();
+        var succeeded = 0;
+        var cancelled = false;
         try
         {
+            var count = names.Count;
             for (var i = 0; i < count; i++)
             {
                 var index = i;
@@ -627,18 +668,30 @@ public sealed partial class SftpBrowserViewModel : ObservableObject, IAsyncDispo
                     TransferPercent = p.Total > 0 ? (index + (double)p.Transferred / p.Total) / count * 100 : 0;
                     Status = $"{p.Name}: {p.Transferred / 1024:N0} / {p.Total / 1024:N0} KB";
                 });
-                await transfer(i, progress);
+                try
+                {
+                    await transfer(i, progress);
+                    succeeded++;
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
+                    break;
+                }
+                catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    // HD-20: nicht beim ersten Fehler aufhören und nichts verschweigen – jede Datei einzeln melden
+                    failed.Add((names[i], ex is SftpPermissionDeniedException ? "permission denied" : ex.Message));
+                    if (ex is SshConnectionException) { cancelled = true; break; } // Verbindung weg ⇒ Rest kann nicht gelingen
+                }
             }
-        }
-        catch (Exception ex) when (ex is SshException or IOException or UnauthorizedAccessException)
-        {
-            _dialogs.ShowError("Transfer failed", ex.Message);
         }
         finally
         {
             IsTransferring = false;
             TransferPercent = 0;
         }
+        return new TransferReport(names.Count, succeeded, failed, skipped, cancelled);
     }
 
     [RelayCommand]
@@ -662,8 +715,11 @@ public sealed partial class SftpBrowserViewModel : ObservableObject, IAsyncDispo
         if (_sftp is null || entries.Count == 0) return;
         var what = entries.Count == 1 ? $"“{entries[0].Name}”" : $"{entries.Count} entries";
         if (!_dialogs.Confirm("Delete", $"Delete {what} on the server? (folders only if empty)")) return;
-        foreach (var e in entries) await Run(() => _sftp.DeleteAsync(e), refresh: false);
+        // HD-20: alle versuchen, Fehler gesammelt melden statt je Eintrag ein Dialog (oder gar keiner)
+        var sftp = _sftp;
+        var report = await TransferAsync(entries.Select(e => e.Name).ToList(), (i, _) => sftp.DeleteAsync(entries[i]), []);
         await NavigateAsync(Path);
+        Report("Delete", "deleted", report, "");
     }
 
     private async Task Run(Func<Task> action, bool refresh = true)

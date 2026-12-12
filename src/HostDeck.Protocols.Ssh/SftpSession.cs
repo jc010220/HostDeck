@@ -52,20 +52,52 @@ public sealed class SftpSession : IAsyncDisposable
         finally { _gate.Release(); }
     }
 
+    /// <summary>
+    /// HD-20: erst unter temporärem Namen hochladen, dann umbenennen – ein abgebrochener Upload hinterlässt keine halbe
+    /// Datei unter dem Zielnamen (und eine vorhandene Zieldatei bleibt bis zum vollständigen Upload unverändert).
+    /// </summary>
     public async Task UploadAsync(string localFile, string remoteDirectory, IProgress<TransferProgress>? progress = null, CancellationToken ct = default)
     {
         var name = Path.GetFileName(localFile);
         var target = Combine(remoteDirectory, name);
+        var temp = Combine(remoteDirectory, "." + name + ".hostdeck-part");
         await using var stream = File.OpenRead(localFile);
         var total = stream.Length;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await _client.UploadFileAsync(stream, target, true,
-                new Progress<UploadFileProgressReport>(r => progress?.Report(new TransferProgress(name, (long)r.TotalBytesUploaded, total))), ct)
-                .ConfigureAwait(false);
+            try
+            {
+                await _client.UploadFileAsync(stream, temp, true,
+                    new Progress<UploadFileProgressReport>(r => progress?.Report(new TransferProgress(name, (long)r.TotalBytesUploaded, total))), ct)
+                    .ConfigureAwait(false);
+                await ReplaceAsync(temp, target, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                try { await _client.DeleteFileAsync(temp, CancellationToken.None).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is SshException or InvalidOperationException) { } // Rest aufräumen, best effort
+                throw;
+            }
         }
         finally { _gate.Release(); }
+    }
+
+    private async Task ReplaceAsync(string temp, string target, CancellationToken ct)
+    {
+        // posix-rename@openssh.com ersetzt atomar; ohne die Erweiterung: Ziel (nur eine Datei!) entfernen, dann umbenennen
+        try
+        {
+            await Task.Run(() => _client.RenameFile(temp, target, isPosix: true), ct).ConfigureAwait(false);
+            return;
+        }
+        catch (Exception ex) when (ex is SshException or NotSupportedException) { }
+        if (await _client.ExistsAsync(target, ct).ConfigureAwait(false))
+        {
+            if (_client.GetAttributes(target).IsDirectory) throw new SshException($"“{Path.GetFileName(target)}” is a folder on the server.");
+            await _client.DeleteFileAsync(target, ct).ConfigureAwait(false);
+        }
+        await _client.RenameFileAsync(temp, target, ct).ConfigureAwait(false);
     }
 
     public async Task DownloadAsync(RemoteEntry entry, string localDirectory, IProgress<TransferProgress>? progress = null, CancellationToken ct = default)

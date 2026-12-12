@@ -73,6 +73,14 @@ public sealed class App : Application
             var theme = new ThemeService();
             theme.Apply(settingsStore.Load().Theme); // Entsperr-Dialog bereits im richtigen Theme
 
+            try
+            {
+                if (RestoreTransaction.RecoverInterrupted(EncryptedConnectionStore.DefaultPath) is { } recovered) Log.Info("Restore: " + recovered);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Error("Recover interrupted restore", ex);
+            }
             var store = UnlockOrCreate(EncryptedConnectionStore.DefaultPath);
             Log.Info(store is null ? "Unlock cancelled" : $"Database opened: {store.DatabasePath} ({new FileInfo(store.DatabasePath).Length / 1024} KB)");
             if (store is null)

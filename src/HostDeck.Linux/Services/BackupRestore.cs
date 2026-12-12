@@ -25,23 +25,23 @@ public sealed class BackupRestore(MainViewModel vm, StoreAdapter store, BackupSe
             return;
         }
 
+        // HD-16: in einer Kopie neben der Datenbank prüfen – genau diese Kopie wird installiert
         string summary;
-        var temp = Directory.CreateTempSubdirectory("hostdeck-restore-").FullName;
+        RestoreStaging? staged = null;
         try
         {
-            var probe = Path.Combine(temp, "probe.hdk");
-            File.Copy(backupFile, probe);
-            File.Copy(backupFile + ".key", probe + ".key");
+            staged = RestoreStaging.Create(backupFile, EncryptedConnectionStore.DefaultPath);
             EncryptedConnectionStore? opened = null;
             for (var attempt = 1; opened is null && attempt <= 3; attempt++)
             {
                 var dialog = new MasterPasswordDialog($"Backup {Path.GetFileName(backupFile)}", attempt > 1, attempt, 3);
-                if (dialog.ShowModal(owner) != true) return;
-                try { opened = EncryptedConnectionStore.Open(probe, dialog.Password); }
+                if (dialog.ShowModal(owner) != true) { staged.Dispose(); return; }
+                try { opened = EncryptedConnectionStore.Open(staged.Database, dialog.Password); }
                 catch (WrongMasterPasswordException) { }
             }
             if (opened is null)
             {
+                staged.Dispose();
                 new MessageDialog(Title, "The master password of this backup was entered incorrectly three times. Nothing was changed.").ShowModal(owner);
                 return;
             }
@@ -50,18 +50,17 @@ public sealed class BackupRestore(MainViewModel vm, StoreAdapter store, BackupSe
                 var tree = opened.Load();
                 summary = $"{tree.Connections.Count()} connections in {tree.Folders.Count()} folders, {tree.Vault.Count} vault entries";
             }
+            staged.Seal();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
+            staged?.Dispose();
             Log.Error("Check backup", ex);
             new MessageDialog(Title, $"This backup cannot be opened: {ex.Message}\n\nNothing was changed.", isError: true).ShowModal(owner);
             return;
         }
-        finally
-        {
-            try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
 
+        using var stagedCopy = staged;
         if (new MessageDialog(Title,
                 $"Restore this personal backup?\n\n{Path.GetFileName(backupFile)}  ({File.GetLastWriteTime(backupFile):g})\nContains {summary}.\n\n" +
                 "The current state is saved as a backup first. HostDeck then restarts – unlock it with the master password that was valid at backup time. " +
@@ -90,18 +89,13 @@ public sealed class BackupRestore(MainViewModel vm, StoreAdapter store, BackupSe
             backups?.Dispose();
             store.Dispose();
             storeClosed();
-            foreach (var leftover in new[] { target + "-wal", target + "-shm" })
-                if (File.Exists(leftover)) File.Delete(leftover);
-            File.Copy(backupFile, target, overwrite: true);
-            File.Copy(backupFile + ".key", target + ".key", overwrite: true);
-            Log.Info($"Restore: {backupFile} restored");
+            RestoreTransaction.Commit(stagedCopy, target); // HD-16: bei Fehler liegt der alte Stand wieder an seinem Platz
+            Log.Info($"Restore: {Path.GetFileName(backupFile)} restored");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Log.Error("Restore backup", ex);
-            new MessageDialog(Title, $"Restoring failed: {ex.Message}\n\nYour previous state is saved here:\n{safety}\n\nHostDeck will now close.", isError: true).ShowModal(owner);
-            lifetime?.Shutdown();
-            return;
+            new MessageDialog(Title, $"Restoring failed: {ex.Message}\n\nThe previous database was put back. A copy of it is also saved here:\n{safety}\n\nHostDeck will now restart.", isError: true).ShowModal(owner);
         }
 
         // Neu starten: Einzelinstanz-Sperre wird mit dem Beenden frei – die neue Instanz wartet kurz darauf

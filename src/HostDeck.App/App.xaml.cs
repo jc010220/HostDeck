@@ -48,6 +48,14 @@ public partial class App : Application
         theme.Apply(settingsStore.Load().Theme); // Entsperr-Dialog bereits im richtigen Theme
 
         var device = _device = new DpapiDeviceKeyProtector();
+        try
+        {
+            if (RestoreTransaction.RecoverInterrupted(EncryptedConnectionStore.DefaultPath) is { } recovered) Log.Info("Restore: " + recovered);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("Recover interrupted restore", ex);
+        }
         var store = UnlockOrCreate(EncryptedConnectionStore.DefaultPath, device);
         Log.Info(store is null ? "Unlock cancelled" : $"Database opened: {store.DatabasePath} ({new FileInfo(store.DatabasePath).Length / 1024} KB)");
         if (store is null)
@@ -185,26 +193,26 @@ public partial class App : Application
             return;
         }
 
-        // 1) Prüfen – in einem Temp-Ordner, damit die Sicherung selbst unverändert bleibt
+        // 1) Prüfen – in einer Kopie neben der Datenbank (HD-16): genau diese geprüfte Kopie wird später installiert,
+        //    die Sicherungsdatei selbst wird danach nicht mehr gelesen.
         string summary;
-        var temp = Directory.CreateTempSubdirectory("hostdeck-restore-").FullName;
+        RestoreStaging? staged = null;
         try
         {
-            var probe = Path.Combine(temp, "probe.hdk");
-            File.Copy(backupFile, probe);
-            File.Copy(backupFile + ".key", probe + ".key");
+            staged = RestoreStaging.Create(backupFile, EncryptedConnectionStore.DefaultPath);
             EncryptedConnectionStore? opened = null;
-            try { opened = EncryptedConnectionStore.TryOpenWithDevice(probe, _device!); }
+            try { opened = EncryptedConnectionStore.TryOpenWithDevice(staged.Database, _device!); }
             catch (InvalidDataException) { }
             for (var attempt = 1; opened is null && attempt <= 3; attempt++)
             {
                 var dialog = new MasterPasswordDialog($"Backup {Path.GetFileName(backupFile)}", attempt > 1, attempt, 3) { Owner = owner };
-                if (dialog.ShowDialog() != true) return;
-                try { opened = EncryptedConnectionStore.Open(probe, dialog.Password); }
+                if (dialog.ShowDialog() != true) { staged.Dispose(); return; }
+                try { opened = EncryptedConnectionStore.Open(staged.Database, dialog.Password); }
                 catch (WrongMasterPasswordException) { }
             }
             if (opened is null)
             {
+                staged.Dispose();
                 MessageBox.Show(owner, "The master password of this backup was entered incorrectly three times. Nothing was changed.", "Restore personal backup");
                 return;
             }
@@ -213,18 +221,17 @@ public partial class App : Application
                 var tree = opened.Load();
                 summary = $"{tree.Connections.Count()} connections in {tree.Folders.Count()} folders, {tree.Vault.Count} vault entries";
             }
+            staged.Seal();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
+            staged?.Dispose();
             Log.Error("Check backup", ex);
             MessageBox.Show(owner, $"This backup cannot be opened: {ex.Message}\n\nNothing was changed.", "Restore personal backup", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
-        finally
-        {
-            try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
 
+        using var stagedCopy = staged;
         // 2) Bestätigen
         if (MessageBox.Show(owner,
                 $"Restore this personal backup?\n\n{Path.GetFileName(backupFile)}  ({File.GetLastWriteTime(backupFile):g})\nContains {summary}.\n\n" +
@@ -249,26 +256,21 @@ public partial class App : Application
             return;
         }
 
-        // 4) Schließen und ersetzen
+        // 4) Schließen und als Transaktion ersetzen (HD-16): bei einem Fehler liegt der alte Stand wieder an seinem Platz
         var target = EncryptedConnectionStore.DefaultPath;
         try
         {
             _backups?.Dispose();
             _store.Dispose();
             _store = null;
-            foreach (var leftover in new[] { target + "-wal", target + "-shm" })
-                if (File.Exists(leftover)) File.Delete(leftover);
-            File.Copy(backupFile, target, overwrite: true);
-            File.Copy(backupFile + ".key", target + ".key", overwrite: true);
-            Log.Info($"Restore: {backupFile} restored");
+            RestoreTransaction.Commit(stagedCopy, target);
+            Log.Info($"Restore: {Path.GetFileName(backupFile)} restored");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Log.Error("Restore backup", ex);
-            MessageBox.Show(owner, $"Restoring failed: {ex.Message}\n\nYour previous state is saved here:\n{safety}\n\nHostDeck will now close.",
+            MessageBox.Show(owner, $"Restoring failed: {ex.Message}\n\nThe previous database was put back. A copy of it is also saved here:\n{safety}\n\nHostDeck will now restart.",
                 "Restore personal backup", MessageBoxButton.OK, MessageBoxImage.Error);
-            Shutdown();
-            return;
         }
 
         // 5) Neu starten (Einzelinstanz-Sperre vorher freigeben, sonst meldet die neue Instanz „läuft bereits“)

@@ -60,38 +60,18 @@ internal static class SshConnectionFactory
         if (!string.IsNullOrEmpty(endpoint.Password))
             methods.Add(new PasswordAuthenticationMethod(endpoint.Username, endpoint.Password));
 
-        // Keyboard-Interactive: gespeichertes Passwort beantworten, sonst (z. B. OTP) den Benutzer fragen
-        // Das gespeicherte Passwort nur EINMAL senden: fragt der Server erneut, war es falsch –
-        // dann den Benutzer fragen statt dasselbe Passwort bis MaxAuthTries zu wiederholen
-        // (jeder Fehlversuch kostet serverseitig mehrere Sekunden Verzögerung).
-        var storedPasswordUsed = false;
+        // Keyboard-Interactive (HD-15): das gespeicherte Passwort nur auf eine eindeutig als Passwort erkannte
+        // Frage senden – nie auf MFA-/OTP-/Token-Fragen oder unbekannte verdeckte Fragen; die gehen an den Benutzer.
+        var responder = new KeyboardInteractiveResponder(endpoint.Password, interactivePrompt);
         var kbd = new KeyboardInteractiveAuthenticationMethod(endpoint.Username);
-        kbd.AuthenticationPrompt += (_, e) =>
-        {
-            foreach (var prompt in e.Prompts)
-            {
-                // Auch deutsche/andere Server: „Passwort:“, „Kennwort:“ – und jede verdeckte Eingabe (ohne Echo) gilt als Passwortfrage.
-                // Früher nur „assword“ ⇒ bei „Passwort:“ wurde das gespeicherte Passwort nie gesendet, sondern nachgefragt.
-                var isPasswordPrompt = !prompt.IsEchoed || IsPasswordPrompt(prompt.Request);
-                if (isPasswordPrompt && !storedPasswordUsed && !string.IsNullOrEmpty(endpoint.Password))
-                {
-                    storedPasswordUsed = true;
-                    prompt.Response = endpoint.Password;
-                }
-                else
-                {
-                    prompt.Response = interactivePrompt?.Invoke(prompt.Request, prompt.IsEchoed) ?? "";
-                }
-            }
-        };
+        kbd.AuthenticationPrompt += (_, e) => responder.Respond(e.Prompts);
         methods.Add(kbd);
 
         return new ConnectionInfo(endpoint.Host, endpoint.Port, endpoint.Username, methods.ToArray()) { Timeout = timeout };
     }
 
     internal static bool IsPasswordPrompt(string request) =>
-        request.Contains("passw", StringComparison.OrdinalIgnoreCase) || request.Contains("kennwort", StringComparison.OrdinalIgnoreCase)
-        || request.Contains("mot de passe", StringComparison.OrdinalIgnoreCase) || request.Contains("contraseña", StringComparison.OrdinalIgnoreCase);
+        KeyboardInteractiveResponder.Classify(request, echoed: true) == KeyboardInteractivePromptKind.Password;
 
     /// <summary>
     /// Host-Key prüfen: bekannt ⇒ ok; sonst Callback (blockierend, Verbindungsaufbau läuft nicht im UI-Thread).
@@ -187,7 +167,10 @@ public sealed class SshTerminalSession : ITerminalBackend
         Func<string, bool, string?>? prompt = interactivePrompt is null ? null : (request, echo) =>
         {
             var answer = interactivePrompt(request, echo);
-            if (!echo && request.Contains("assword", StringComparison.OrdinalIgnoreCase)) _interactivePassword = answer;
+            // HD-15: nur eine echte Passwortfrage für SFTP merken – nie MFA-Codes oder neue Passwörter
+            if (!echo && _interactivePassword is null && answer is { Length: > 0 }
+                && KeyboardInteractiveResponder.Classify(request, echo) == KeyboardInteractivePromptKind.Password)
+                _interactivePassword = answer;
             return answer;
         };
         var info = SshConnectionFactory.Create(_endpoint, _options.ConnectTimeout, prompt);
@@ -372,5 +355,75 @@ public sealed class SshTerminalSession : ITerminalBackend
             if (client?.IsConnected == true) client.Disconnect();
             client?.Dispose();
         }).ConfigureAwait(false);
+    }
+}
+
+public enum KeyboardInteractivePromptKind { Password, OneTimeCode, Other }
+
+/// <summary>
+/// Beantwortet Keyboard-Interactive-Fragen (HD-15). Das gespeicherte Passwort wird höchstens EINMAL und nur auf eine
+/// Frage gesendet, die eindeutig nach dem Passwort fragt. Einmalcodes (OTP/TOTP/Push/PIN/Token), Passwortwechsel
+/// („New password“) und unbekannte verdeckte Fragen gehen an den Benutzer – die erste verdeckte Frage ist nicht
+/// automatisch das Passwort. Antworten werden nie protokolliert.
+/// </summary>
+internal sealed class KeyboardInteractiveResponder(string? storedPassword, Func<string, bool, string?>? ask)
+{
+    private bool _storedPasswordUsed;
+
+    public void Respond(IEnumerable<AuthenticationPrompt> prompts)
+    {
+        foreach (var prompt in prompts)
+        {
+            // Wurde das gespeicherte Passwort schon gesendet und fragt der Server erneut, war es falsch:
+            // Benutzer fragen statt es bis MaxAuthTries zu wiederholen.
+            if (Classify(prompt.Request, prompt.IsEchoed) == KeyboardInteractivePromptKind.Password
+                && !_storedPasswordUsed && !string.IsNullOrEmpty(storedPassword))
+            {
+                _storedPasswordUsed = true;
+                prompt.Response = storedPassword;
+            }
+            else
+            {
+                prompt.Response = ask?.Invoke(prompt.Request, prompt.IsEchoed) ?? "";
+            }
+        }
+    }
+
+    private static readonly string[] OneTimeMarkers =
+    [
+        "verification", "verify", "code", "otp", "one-time", "one time", "onetime", "token", "passcode", "pin",
+        "2fa", "two-factor", "two factor", "second factor", "mfa", "multi-factor", "authenticator", "duo", "yubikey",
+        "push", "challenge", "response", "einmal", "bestätigungs", "sicherheitsschlüssel", "prüfcode",
+    ];
+
+    private static readonly string[] ChangeMarkers =
+    [
+        "new password", "new passw", "retype", "re-enter", "reenter", "confirm", "again", "repeat", "current password",
+        "old password", "expired", "neues passwort", "neues kennwort", "wiederholen", "bestätigen", "altes passwort",
+        "aktuelles passwort", "abgelaufen",
+    ];
+
+    private static readonly string[] PasswordWords =
+    [
+        "passw", "kennwort", "mot de passe", "contraseña", "senha", "wachtwoord", "lösenord", "hasło", "haslo",
+        "пароль", "parola", "salasana", "adgangskode", "jelszó", "heslo", "密码", "密碼", "パスワード", "비밀번호",
+    ];
+
+    /// <summary>Ordnet eine Server-Frage ein; im Zweifel <see cref="KeyboardInteractivePromptKind.Other"/>.</summary>
+    internal static KeyboardInteractivePromptKind Classify(string? request, bool echoed)
+    {
+        var text = (request ?? "").ToLowerInvariant();
+        if (OneTimeMarkers.Any(m => ContainsWord(text, m))) return KeyboardInteractivePromptKind.OneTimeCode;
+        if (!PasswordWords.Any(text.Contains)) return KeyboardInteractivePromptKind.Other;
+        if (ChangeMarkers.Any(text.Contains)) return KeyboardInteractivePromptKind.Other;
+        return KeyboardInteractivePromptKind.Password;
+    }
+
+    // „pin“ darf nicht in „spinning“, „code“ nicht in „encoded“ (o. ä.) gefunden werden: Wortanfang verlangen.
+    private static bool ContainsWord(string text, string marker)
+    {
+        for (var i = text.IndexOf(marker, StringComparison.Ordinal); i >= 0; i = text.IndexOf(marker, i + 1, StringComparison.Ordinal))
+            if (i == 0 || !char.IsLetter(text[i - 1])) return true;
+        return false;
     }
 }

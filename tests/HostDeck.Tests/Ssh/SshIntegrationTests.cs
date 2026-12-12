@@ -177,4 +177,23 @@ public class SshIntegrationTests
     {
         public void Report(T value) => action(value);
     }
+
+    /// <summary>
+    /// HD-15: echter Server, der NUR Keyboard-Interactive (PAM) anbietet – HOSTDECK_TEST_SSH_KBD=host:port.
+    /// Das gespeicherte Passwort beantwortet die PAM-Passwortfrage; es wird nicht nachgefragt.
+    /// </summary>
+    [Fact]
+    public async Task HD15_keyboard_interactive_only_server_gets_the_stored_password_without_asking()
+    {
+        var kbd = Environment.GetEnvironmentVariable("HOSTDECK_TEST_SSH_KBD");
+        Assert.SkipWhen(kbd is null, "Kein Keyboard-Interactive-Testserver konfiguriert (HOSTDECK_TEST_SSH_KBD).");
+        var parts = kbd!.Split(':');
+        var endpoint = Endpoint() with { Host = parts[0], Port = int.Parse(parts[1]) };
+        var asked = new List<string>();
+        await using var session = new SshTerminalSession(endpoint, new MemoryKnownHosts(), new SshSessionOptions { TrackWorkingDirectory = false });
+        await session.ConnectAsync(_ => HostKeyDecision.AcceptOnce, (request, _) => { asked.Add(request); return null; },
+            TestContext.Current.CancellationToken);
+        Assert.True(session.IsConnected);
+        Assert.Empty(asked);
+    }
 }

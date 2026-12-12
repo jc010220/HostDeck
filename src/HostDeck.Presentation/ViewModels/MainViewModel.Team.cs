@@ -1201,10 +1201,18 @@ public sealed partial class MainViewModel
         var hash = SnippetHash(snippet.Command, snippet.Execute);
         if (confirmed.TryGetValue(snippet.Id, out var known) && known == hash) return true;
         if (snippet.LibraryId is null) return true; // gerade selbst angelegt, noch nicht abgeglichen
-        var command = snippet.Command.Length > 600 ? snippet.Command[..600] + " …" : snippet.Command;
+        // HD-14: vollständige, nummerierte Vorschau mit sichtbar gemachten unsichtbaren Zeichen – nie abgeschnitten
+        var preview = SnippetPreview.Build(snippet.Command, snippet.Execute, IsMultiExecutionEnabled);
+        if (!preview.Reviewable)
+        {
+            _dialogs.ShowError("Shared snippet",
+                $"“{snippet.Name}” is too long to be reviewed here ({snippet.Command.Length} characters, limit {SnippetPreview.MaxReviewLength}). " +
+                "It was not run. Open it with “Edit” to review it, or ask the author to shorten it.");
+            return false;
+        }
         if (!_dialogs.Confirm("Run shared snippet?",
-                $"“{snippet.Name}” is shared through a library and is new or was changed since you last ran it.\n\n{command}\n\n" +
-                (snippet.Execute ? "It is executed right away (Enter is sent). " : "") + "Run it?"))
+                $"“{snippet.Name}” is shared through a library and is new or was changed since you last ran it.\n\n{preview.Text}\n\n" +
+                (snippet.Execute ? "Enter is sent automatically. " : "") + "Run it?"))
             return false;
         confirmed[snippet.Id] = hash;
         _store.WriteDocument(ConfirmedSnippetsDocument, JsonSerializer.Serialize(confirmed));

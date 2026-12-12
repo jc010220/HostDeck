@@ -252,7 +252,8 @@ public class MainViewModelTests
         public void ShowInfo(string title, string message) { }
         public void ShowError(string title, string message) => Errors.Add(message);
         public List<string> ConfirmTitles = [];
-        public bool Confirm(string title, string message) { ConfirmCalls++; ConfirmTitles.Add(title); return ConfirmAnswer; }
+        public List<string> ConfirmMessages = [];
+        public bool Confirm(string title, string message) { ConfirmCalls++; ConfirmTitles.Add(title); ConfirmMessages.Add(message); return ConfirmAnswer; }
         public (string Current, string New)? AskChangeMasterPassword() => PasswordChange;
         public HostKeyDecision HostKeyAnswer = HostKeyDecision.AcceptAndSave;
         public ConcurrentQueue<HostKeyInfo> HostKeyPrompts = new();

@@ -30,7 +30,8 @@ public sealed class UpdateService(MainViewModel vm, IDialogService dialogs, ICon
             vm.Settings.UpdateSourceDefaulted = true;
             vm.SaveSettings();
         }
-        vm.SettingsApplied += () => _ = CheckAsync(interactive: false);
+        // HD-13: nur bei eingeschalteten automatischen Updates im Hintergrund prüfen (CheckAsync prüft das selbst noch einmal)
+        vm.SettingsApplied += () => { if (vm.Settings.AutoUpdate) _ = CheckAsync(interactive: false); };
 
         vm.AppActions.Add(("Check for updates", "update aktualisieren version", () => _ = CheckAsync(interactive: true)));
         vm.AppActions.Add(("Set update source …", "update quelle source share freigabe github", ConfigureSource));
@@ -52,7 +53,7 @@ public sealed class UpdateService(MainViewModel vm, IDialogService dialogs, ICon
             if (_manager is not null && _managerSource == key) return _manager;
             _managerSource = key;
             try { _manager = new UpdateManager(CreateSource(source)); _sourceError = null; }
-            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { _manager = null; _sourceError = ex.Message; }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or InvalidOperationException) { _manager = null; _sourceError = ex.Message; }
             return _manager;
         }
     }
@@ -82,8 +83,20 @@ public sealed class UpdateService(MainViewModel vm, IDialogService dialogs, ICon
         await CheckAsync(interactive: false);
     }
 
+    /// <summary>Was eine Prüfung darf (HD-13): „Automatische Updates aus“ heißt keine Hintergrundprüfung und kein Download ohne Rückfrage.</summary>
+    public enum CheckMode { None, CheckAndAskBeforeDownload, CheckAndDownload }
+
+    public static CheckMode Decide(bool autoUpdate, bool interactive) =>
+        autoUpdate ? CheckMode.CheckAndDownload : interactive ? CheckMode.CheckAndAskBeforeDownload : CheckMode.None;
+
+    /// <summary>Wurde je eine Update-Quelle angesprochen (für Tests: „aus“ heißt aus)?</summary>
+    internal bool SourceTouched { get; private set; }
+
     public async Task CheckAsync(bool interactive)
     {
+        var mode = Decide(vm.Settings.AutoUpdate, interactive);
+        if (mode == CheckMode.None) return;
+        SourceTouched = true;
         var manager = Manager;
         if (manager is null)
         {
@@ -105,6 +118,13 @@ public sealed class UpdateService(MainViewModel vm, IDialogService dialogs, ICon
             if (info is null)
             {
                 if (interactive) dialogs.ShowInfo("Updates", $"HostDeck {CurrentVersion} is up to date.");
+                return;
+            }
+            if (mode == CheckMode.CheckAndAskBeforeDownload && !dialogs.Confirm("Update available",
+                    $"HostDeck {info.TargetFullRelease.Version} is available (installed: {CurrentVersion}).\n\n" +
+                    $"Download it now from {vm.Settings.UpdateSource}? Automatic updates are switched off – nothing is downloaded without your consent."))
+            {
+                vm.StatusText = $"Update {info.TargetFullRelease.Version} available – not downloaded.";
                 return;
             }
             vm.StatusText = $"Downloading update {info.TargetFullRelease.Version} …";

@@ -6,8 +6,8 @@ Baseline 1.2.5 (`818949f`). Work happens directly on the local `main` branch (no
 |---|---|---|
 | M1 | HD-01 … HD-06, regression tests, full build (Windows + Linux) and full test suite | **Done** – all six VERIFIED; 523 tests: 519 passed, 4 skipped (VNC server/Linux pty, as before), 0 failed |
 | M2 | HD-07 … HD-20: validate each against the code, regression test, fix | **Done**: 13 VERIFIED (HD-13 signing BLOCKED; HD-17 Windows and HD-19 real logind NOT TESTED), HD-07 FIXED without a red baseline test; 596 tests: 592 passed, 4 skipped (VNC server), 0 failed |
-| M3 | Team sync: conflict handling, versioning, backup/restore, multi-user tests | Next |
-| M4 | Policies, audit log (local, **not** tamper-proof), app lock, protocol security, security overview, distribution and update integrity | Open |
+| M3 | Team sync: conflict handling, versioning, backup/restore, multi-user tests | **Done**: parallel multi-user tests and in-app version restore added; SMB share BLOCKED |
+| M4 | Policies, audit log (local, **not** tamper-proof), app lock, protocol security, security overview, distribution and update integrity | Next |
 | M5 | Optional central team service: ADR, roles, server-side enforcement (design only unless approved) | Open |
 | M6 | Performance, UI and integration tests, documentation, final audit, release matrix | Open |
 
@@ -58,3 +58,27 @@ Baseline 1.2.5 (`818949f`). Work happens directly on the local `main` branch (no
   - Take a logind delay inhibitor before suspend (HD-19).
   - Folder upload/download over SFTP (HD-20).
   - Show the Linux RDP drive notice in the UI (from M1).
+
+## Interim report M3
+
+- **Starting point:**
+  - The three-way merge per entry (`TreeMerge`) existed before M3.
+  - Conflict handling was fixed in M1 (HD-05).
+  - The password change was fixed in M2 (HD-18).
+  - Snippet re-encryption was fixed in M2 (HD-18).
+- **Multi-user behaviour, now proven with real parallel writers on one local file** (`tests/HostDeck.Tests/Team/M3MultiUserTests.cs`):
+  - Four users add entries at the same time; none is lost and all converge. 11 of 11 runs were green.
+  - Parallel edits of different entries are all kept.
+  - A fresh lock file is respected. A stale lock (> 2 min, crashed writer) is taken over.
+  - No `.hostdeck-lock` or `.hostdeck-tmp` files are left behind.
+- **New: restore a library version inside HostDeck** ("Restore library version …"; `tests/HostDeck.Tests/Team/M3RestoreVersionTests.cs`):
+  - The chosen version or backup is opened and summarised.
+  - It is written through the normal locked, hash-checked write path, using the file's **current** password and format, so an old version cannot roll back its protection.
+  - The previous state is kept as a version and in the local backups.
+  - Restore is refused while there are unsaved local changes.
+- **BLOCKED:**
+  - SMB/network-share behaviour (oplocks, latency, lock-file timestamps across machines): no test share.
+  - Real concurrent use from several PCs.
+- **Known limits (documented, unchanged):**
+  - Conflicts are detected per entry, not per field.
+  - The 2-minute stale-lock rule assumes that a write takes far less than 2 minutes.

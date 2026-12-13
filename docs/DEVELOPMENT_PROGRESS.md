@@ -19,9 +19,14 @@
   - HD-07 FIXED, without a red baseline test.
   - Interim report in `SECURITY_ROADMAP.md`.
 
+- M3 complete:
+  - Multi-user tests with parallel writers.
+  - In-app library version restore.
+  - Report in `SECURITY_ROADMAP.md`.
+
 ## Current task
 
-- M3: team sync – conflict handling, versioning, backup/restore, multi-user tests.
+- M4: policies, local audit log (not tamper-proof), app lock / protocol security, security overview, distribution and update integrity.
 
 ## Open tasks
 
@@ -75,9 +80,8 @@
 
 ## Next concrete step
 
-- M3: inventory the team-sync behaviour as it is today:
-  - `TreeMerge` field- vs entry-level conflicts;
-  - version history;
-  - lock-file staleness (`TeamLibraryFile.StaleLock`);
-  - restore of team versions.
-- Then write multi-user tests with simulated concurrent writers on a local folder. Mark SMB-specific behaviour BLOCKED.
+- M4: machine policy file (client-side enforcement only – say so).
+- M4: local security event log (JSON lines, no secrets, **not** tamper-proof).
+- M4: security overview report.
+- M4: SHA-256 checksums for release assets.
+- After M4–M6: version 1.2.6 release – Windows `v1.2.6` + Linux `linux-v1.2.6` (the owner asked for it).

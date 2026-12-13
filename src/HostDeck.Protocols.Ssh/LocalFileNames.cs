@@ -45,7 +45,7 @@ public static class LocalFileNames
             throw new InvalidOperationException($"Invalid file name from server: {fileName}");
         var stem = Path.GetFileNameWithoutExtension(fileName);
         var ext = Path.GetExtension(fileName);
-        for (var i = 1; File.Exists(target) || File.Exists(target + ".hostdeck-part"); i++)
+        for (var i = 1; File.Exists(target) || Directory.Exists(target); i++)
             target = Path.Combine(directory, $"{stem} ({i}){ext}");
         return target;
     }

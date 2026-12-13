@@ -52,74 +52,97 @@ public sealed class SftpSession : IAsyncDisposable
         finally { _gate.Release(); }
     }
 
-    /// <summary>
-    /// HD-20: erst unter temporärem Namen hochladen, dann umbenennen – ein abgebrochener Upload hinterlässt keine halbe
-    /// Datei unter dem Zielnamen (und eine vorhandene Zieldatei bleibt bis zum vollständigen Upload unverändert).
-    /// </summary>
+    // Pro Übertragung ein eigener kurzer Name im Zielordner, auch für gleichzeitige Sitzungen.
+    internal static string NewTransferName() => $".{Guid.NewGuid():N}.hostdeck-part";
+
+    /// <summary>Der Zielname wird erst nach vollständig abgeschlossenem Upload veröffentlicht.</summary>
     public async Task UploadAsync(string localFile, string remoteDirectory, IProgress<TransferProgress>? progress = null, CancellationToken ct = default)
     {
         var name = Path.GetFileName(localFile);
         var target = Combine(remoteDirectory, name);
-        var temp = Combine(remoteDirectory, "." + name + ".hostdeck-part");
+        var temp = Combine(remoteDirectory, NewTransferName());
         await using var stream = File.OpenRead(localFile);
         var total = stream.Length;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            // Erst nach erfolgreichem exklusivem Öffnen gehört uns die temporäre Datei.
+            var output = await _client.OpenAsync(temp, FileMode.CreateNew, FileAccess.Write, ct).ConfigureAwait(false);
             try
             {
-                await _client.UploadFileAsync(stream, temp, true,
-                    new Progress<UploadFileProgressReport>(r => progress?.Report(new TransferProgress(name, (long)r.TotalBytesUploaded, total))), ct)
-                    .ConfigureAwait(false);
-                await ReplaceAsync(temp, target, ct).ConfigureAwait(false);
+                await using (output.ConfigureAwait(false))
+                {
+                    var buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                    {
+                        await output.WriteAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
+                        progress?.Report(new TransferProgress(name, stream.Position, total));
+                    }
+                    if (stream.Position != total) throw new IOException("The local file changed during upload.");
+                }
+                await PublishUploadAsync(_client, temp, target, ct).ConfigureAwait(false);
             }
             catch
             {
                 try { await _client.DeleteFileAsync(temp, CancellationToken.None).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is SshException or InvalidOperationException) { } // Rest aufräumen, best effort
+                catch (Exception ex) when (ex is SshException or InvalidOperationException or IOException) { }
                 throw;
             }
         }
         finally { _gate.Release(); }
     }
 
-    private async Task ReplaceAsync(string temp, string target, CancellationToken ct)
+    internal static async Task PublishUploadAsync(ISftpClient client, string temp, string target, CancellationToken ct)
     {
-        // posix-rename@openssh.com ersetzt atomar; ohne die Erweiterung: Ziel (nur eine Datei!) entfernen, dann umbenennen
-        try
+        ct.ThrowIfCancellationRequested();
+        if (!await client.ExistsAsync(target, ct).ConfigureAwait(false))
         {
-            await Task.Run(() => _client.RenameFile(temp, target, isPosix: true), ct).ConfigureAwait(false);
+            // SFTP v3 RENAME darf ein inzwischen angelegtes Ziel nicht ersetzen.
+            await client.RenameFileAsync(temp, target, ct).ConfigureAwait(false);
             return;
         }
-        catch (Exception ex) when (ex is SshException or NotSupportedException) { }
-        if (await _client.ExistsAsync(target, ct).ConfigureAwait(false))
+
+        // Bestehende Dateien nur atomar per posix-rename@openssh.com ersetzen.
+        // Auch bei fehlender Serverunterstützung niemals das Original vorab löschen.
+        try
         {
-            if (_client.GetAttributes(target).IsDirectory) throw new SshException($"“{Path.GetFileName(target)}” is a folder on the server.");
-            await _client.DeleteFileAsync(target, ct).ConfigureAwait(false);
+            await Task.Run(() => client.RenameFile(temp, target, isPosix: true), ct).ConfigureAwait(false);
         }
-        await _client.RenameFileAsync(temp, target, ct).ConfigureAwait(false);
+        catch (Exception ex) when (ex is NotSupportedException || ex is SshException and not SshConnectionException)
+        {
+            throw new SshException($"Cannot safely replace “{Path.GetFileName(target)}”. " +
+                "The server did not allow an atomic rename. Try a different file name.", ex);
+        }
     }
 
     public async Task DownloadAsync(RemoteEntry entry, string localDirectory, IProgress<TransferProgress>? progress = null, CancellationToken ct = default)
     {
-        var target = LocalFileNames.UniqueTarget(localDirectory, LocalFileNames.Sanitize(entry.Name));
-        var temp = target + ".hostdeck-part";
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using (var stream = File.Create(temp))
+            Directory.CreateDirectory(localDirectory);
+            var target = LocalFileNames.UniqueTarget(localDirectory, LocalFileNames.Sanitize(entry.Name));
+            var temp = Path.Combine(localDirectory, NewTransferName());
+            var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+            try
             {
-                await _client.DownloadFileAsync(entry.FullPath, stream,
-                    new Progress<DownloadFileProgressReport>(r => progress?.Report(new TransferProgress(entry.Name, (long)r.TotalBytesDownloaded, entry.Size))), ct)
-                    .ConfigureAwait(false);
+                await using (stream.ConfigureAwait(false))
+                {
+                    await _client.DownloadFileAsync(entry.FullPath, stream,
+                        new Progress<DownloadFileProgressReport>(r => progress?.Report(new TransferProgress(entry.Name, (long)r.TotalBytesDownloaded, entry.Size))), ct)
+                        .ConfigureAwait(false);
+                }
+                ct.ThrowIfCancellationRequested();
+                LocalFileNames.MarkAsDownloaded(temp, $"sftp://{_endpointHost}{entry.FullPath}");
+                File.Move(temp, target, overwrite: false);
             }
-            File.Move(temp, target, overwrite: false); // abgebrochene Downloads hinterlassen keine halbe Zieldatei
-            LocalFileNames.MarkAsDownloaded(target, $"sftp://{_endpointHost}{entry.FullPath}");
-        }
-        catch
-        {
-            File.Delete(temp);
-            throw;
+            catch
+            {
+                try { File.Delete(temp); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                throw;
+            }
         }
         finally { _gate.Release(); }
     }

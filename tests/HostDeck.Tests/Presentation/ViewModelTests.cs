@@ -263,7 +263,12 @@ public class MainViewModelTests
         public string? Prompt(string title, string message, string defaultValue = "", bool secret = false) => PromptAnswer(message);
         public string? PickFolder(string title) => null;
         public Func<IReadOnlyList<string>, int?> ChooseAnswer = _ => null;
-        public int? Choose(string title, string message, IReadOnlyList<string> options, int selected = 0) => ChooseAnswer(options);
+        public List<(string Title, string Message, int Selected)> Choices = [];
+        public int? Choose(string title, string message, IReadOnlyList<string> options, int selected = 0)
+        {
+            Choices.Add((title, message, selected));
+            return ChooseAnswer(options);
+        }
         public Func<ConnectionEditorViewModel, bool> EditAnswer = e => e.Apply() is null;
         public bool EditConnection(ConnectionEditorViewModel editor) => EditAnswer(editor);
         public Func<SettingsViewModel, bool> SettingsAnswer = _ => true;
@@ -318,7 +323,12 @@ public class MainViewModelTests
         public string BackupTo(string targetFile) { Backups.Add(targetFile); return targetFile; }
         public int CountConnections() => LastSavedCount; // wie die echte DB: Stand des letzten Speicherns
         public Exception? LoadFailure;
-        public void WriteDocument(string name, string json) => Documents[name] = json;
+        public Action<string>? OnWriteDocument;
+        public void WriteDocument(string name, string json)
+        {
+            Documents[name] = json;
+            OnWriteDocument?.Invoke(name);
+        }
         public readonly ConcurrentDictionary<string, string> HostKeys = new();
         public string? Find(string host, int port, string keyType) => HostKeys.GetValueOrDefault($"{host}:{port}:{keyType}");
         public void Remember(string host, int port, string keyType, string fingerprint) => HostKeys[$"{host}:{port}:{keyType}"] = fingerprint;

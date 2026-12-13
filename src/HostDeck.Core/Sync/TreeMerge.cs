@@ -31,8 +31,8 @@ public sealed class MergeResult
 /// Drei-Wege-Zusammenführung eines Team-Teilbaums (wie KeePass „Synchronisieren“):
 /// <c>Basis</c> = Stand der letzten Synchronisation, <c>Mine</c> = lokaler Stand, <c>Theirs</c> = aktuelle Datei.
 /// Pro Eintrag (Id) gilt: nur eine Seite geändert ⇒ diese gewinnt; beide gleich geändert ⇒ unkritisch;
-/// beide verschieden ⇒ Konflikt (Auflösung wählbar). Gelöscht + auf der anderen Seite geändert ⇒ behalten
-/// (nie still Daten verlieren). Persönliche Zuordnungen (<see cref="ConnectionSettings.CredentialId"/>,
+/// beide verschieden ⇒ Konflikt, auch bei Löschung gegen Bearbeitung. Bei gelöschten Ordnern
+/// gilt die Entscheidung für den Teilbaum. Persönliche Zuordnungen (<see cref="ConnectionSettings.CredentialId"/>,
 /// Vault-Einträge) werden nie synchronisiert und bleiben lokal erhalten.
 /// </summary>
 public static class TreeMerge
@@ -86,46 +86,83 @@ public static class TreeMerge
         var unresolved = new Dictionary<Guid, BaseEntry?>();
         int localChanges = 0, remoteChanges = 0;
 
+        // Geänderte oder neu eingefügte Kinder machen das Löschen des ganzen Ordners
+        // zum Konflikt. Die Entscheidung umfasst auch seinen Pfad und unveränderte Geschwister.
+        var folderConflicts = new HashSet<Guid>();
+        FindDeletedFolders(local, remote, "deleted in the file, folder or contents changed locally");
+        FindDeletedFolders(remote, local, "deleted locally, folder or contents changed in the file");
+
         foreach (var id in local.Keys.Union(remote.Keys).Union(baseline.Keys))
         {
             local.TryGetValue(id, out var l);
             remote.TryGetValue(id, out var r);
             baseline.TryGetValue(id, out var b);
-            var changedL = l is not null && (b is null || b.Fingerprint != l.Fingerprint || b.ParentId != l.ParentId);
-            var changedR = r is not null && (b is null || b.Fingerprint != r.Fingerprint || b.ParentId != r.ParentId);
+            if (l is null && r is null) continue;
 
-            if (l is not null && r is not null)
+            if (!folderConflicts.Contains(id))
             {
-                if (l.Fingerprint == r.Fingerprint && l.ParentId == r.ParentId) { chosen[id] = new(r, l); continue; }
-                if (!changedL) { chosen[id] = new(r, l); remoteChanges++; continue; }
-                if (!changedR) { chosen[id] = new(l, l); localChanges++; continue; }
+                if (l is not null && r is not null && l.Fingerprint == r.Fingerprint && l.ParentId == r.ParentId)
+                {
+                    chosen[id] = new(r, l);
+                    continue;
+                }
+                if (Matches(l, b))
+                {
+                    if (r is not null) chosen[id] = new(r, l);
+                    remoteChanges++;
+                    continue;
+                }
+                if (Matches(r, b))
+                {
+                    if (l is not null) chosen[id] = new(l, l);
+                    localChanges++;
+                    continue;
+                }
 
-                conflicts.Add(new MergeConflict(id, l.Path, "changed differently by you and in the file"));
-                // KeepMine: lokal bleibt meine Version, die Basis aber beim alten Stand – sonst sähe die nächste Synchronisation
-                // meine Version als gewöhnliche lokale Änderung und überschriebe die fremde Änderung ohne Rückfrage (HD-05).
-                // Erst ein tatsächliches Schreiben (bewusste Entscheidung) setzt die Basis neu (Snapshot nach dem Schreiben).
-                if (resolution == MergeConflictResolution.KeepMine) { chosen[id] = new(l, l); localChanges++; unresolved[id] = b; }
-                else { chosen[id] = new(r, l); remoteChanges++; }
+                conflicts.Add(new MergeConflict(id, (l ?? r!).Path,
+                    l is null ? "deleted locally, changed in the file" :
+                    r is null ? "changed locally, deleted in the file" :
+                    "changed differently by you and in the file"));
             }
-            else if (l is not null) // fehlt in der Datei
+
+            // Beim Hintergrundabgleich bleiben der lokale Stand (auch eine Löschung)
+            // und die alte Basis erhalten. Erst die bestätigte Übernahme löst den Konflikt.
+            if (resolution == MergeConflictResolution.KeepMine)
             {
-                if (b is null) { chosen[id] = new(l, l); localChanges++; }                // lokal neu
-                else if (changedL)
-                {
-                    chosen[id] = new(l, l); localChanges++;                                // gelöscht, aber lokal geändert ⇒ behalten
-                    notes.Add($"“{l.Path}” was deleted in the file but changed by you – it is kept.");
-                }
-                else remoteChanges++;                                                      // dort gelöscht ⇒ hier löschen
+                if (l is not null) chosen[id] = new(l, l);
+                localChanges++;
+                unresolved[id] = b;
             }
-            else if (r is not null) // fehlt lokal
+            else
             {
-                if (b is null) { chosen[id] = new(r, null); remoteChanges++; }             // dort neu
-                else if (changedR)
+                if (r is not null) chosen[id] = new(r, l);
+                remoteChanges++;
+            }
+        }
+
+        static bool Matches(Entry? entry, BaseEntry? original) => entry is null
+            ? original is null
+            : original is not null && entry.Fingerprint == original.Fingerprint && entry.ParentId == original.ParentId;
+
+        void FindDeletedFolders(Dictionary<Guid, Entry> side, Dictionary<Guid, Entry> other, string description)
+        {
+            bool Deleted(Guid id) => baseline.ContainsKey(id) && !other.ContainsKey(id);
+            foreach (var root in side.Values)
+            {
+                if (root.Node is not FolderNode folder || !Deleted(root.Id)) continue;
+                // Ein gelöschter Vorfahr umfasst den gesamten Teilbaum bereits.
+                if ((root.ParentId is { } parent && Deleted(parent)) || folderConflicts.Contains(root.Id)) continue;
+                if (Matches(root, baseline[root.Id]) &&
+                    !folder.Descendants().Any(n => !Matches(side[n.Id], baseline.GetValueOrDefault(n.Id)))) continue;
+
+                folderConflicts.Add(root.Id);
+                conflicts.Add(new MergeConflict(root.Id, root.Path, description));
+                foreach (var child in folder.Descendants())
                 {
-                    chosen[id] = new(r, null); remoteChanges++;                            // lokal gelöscht, dort geändert ⇒ behalten
-                    notes.Add($"You deleted “{r.Path}”, but it was changed in the file – it is kept.");
+                    // Auf der löschenden Seite herausverschobene Einträge unabhängig übernehmen.
+                    if (other.ContainsKey(child.Id) && Matches(side[child.Id], baseline.GetValueOrDefault(child.Id))) continue;
+                    folderConflicts.Add(child.Id);
                 }
-                else localChanges++;                                                       // lokal gelöscht ⇒ dort löschen
             }
         }
 
@@ -281,14 +318,13 @@ public static class TreeMerge
         var result = new Dictionary<Guid, Entry>();
         var order = 0;
         foreach (var (node, parent) in Flatten(topLevel))
-            result.TryAdd(node.Id, new Entry(node.Id, parent, order++, Fingerprint(node), node, RelativePath(node, parent is null)));
+        {
+            // Auch die vom Bibliothekscontainer abgelöste lokale Kopie braucht den vollen relativen Pfad.
+            var path = parent is { } p ? $"{result[p].Path}/{node.Name}" : node.Name;
+            result.TryAdd(node.Id, new Entry(node.Id, parent, order++, Fingerprint(node), node, path));
+        }
         return result;
     }
-
-    private static string RelativePath(TreeNode node, bool topLevel) =>
-        topLevel ? node.Name : string.Join('/', node.Ancestors().TakeWhile(a => a.Parent is not null && !IsTeamContainer(a)).Reverse().Select(a => a.Name).Append(node.Name));
-
-    private static bool IsTeamContainer(FolderNode folder) => folder.Extensions.ContainsKey(TeamContainerKey);
 
     /// <summary>Markiert den lokalen Ordner, der die Team-Bibliothek enthält.</summary>
     public const string TeamContainerKey = "hostdeck:team";

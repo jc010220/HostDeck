@@ -819,7 +819,7 @@ public sealed partial class MainViewModel
     /// </summary>
     public async Task<bool> SyncLibraryAsync(LibraryState lib, bool write, bool interactive, string? newPassword = null)
     {
-        if (!_loadSucceeded || lib.Busy || !Libraries.Contains(lib)) return false;
+        if (!_loadSucceeded || lib.Busy || !Libraries.Contains(lib) || (write && IsLocked)) return false;
         if (ContainerOf(lib) is null)
         {
             // Bibliotheksordner wurde gelöscht ⇒ als „trennen“ verstehen, NIE als „alles in der Datei löschen“
@@ -905,15 +905,29 @@ public sealed partial class MainViewModel
                     return false;
                 }
 
+                // Auch bei einer während des Lesens eingetretenen Sperre nichts veröffentlichen.
+                if (write && IsLocked) return false;
+                if (version != _treeVersion) continue;
                 var merge = TreeMerge.Merge(baseline, mine, remote.Children);
-                if (write && merge.Conflicts.Count > 0 && interactive)
+                if (write && merge.Conflicts.Count > 0)
                 {
-                    var list = string.Join("\n", merge.Conflicts.Take(15).Select(c => "• " + c.Path))
-                               + (merge.Conflicts.Count > 15 ? $"\n… and {merge.Conflicts.Count - 15} more" : "");
-                    var keepMine = _dialogs.Confirm($"Changed at the same time – {name}",
-                        $"These entries were changed differently by you and by someone else:\n\n{list}\n\n" +
-                        "“Yes”: save your version\n“No”: take the version from the library file");
-                    if (!keepMine) merge = TreeMerge.Merge(baseline, mine, remote.Children, MergeConflictResolution.TakeTheirs);
+                    // Ein unterdrückter, geschlossener oder abgebrochener Dialog ist keine Zustimmung.
+                    int? choice = null;
+                    if (interactive)
+                    {
+                        var list = string.Join("\n", merge.Conflicts.Select(c => $"• {c.Path} – {c.Description}"));
+                        choice = _dialogs.Choose($"Changed at the same time – {name}",
+                            $"Your choice applies to all {merge.Conflicts.Count} conflict(s), including deletions. " +
+                            $"Other changes are merged automatically.\n\n{list}",
+                            ["Decide later", "Use my local version", "Use the library file version"]);
+                    }
+                    if (IsLocked || choice is not (1 or 2))
+                    {
+                        UpdateTeamStatus(lib, $"{merge.Conflicts.Count} conflict(s) – press Ctrl+S to decide");
+                        return false;
+                    }
+                    if (version != _treeVersion) continue;
+                    if (choice == 2) merge = TreeMerge.Merge(baseline, mine, remote.Children, MergeConflictResolution.TakeTheirs);
                 }
 
                 var children = merge.Children;
@@ -969,8 +983,10 @@ public sealed partial class MainViewModel
 
                 if (version != _treeVersion)
                 {
-                    // Während des Lesens/Schreibens lokal bearbeitet ⇒ nichts überschreiben, Basis aber fortschreiben
-                    if (wrote) SaveTeamBase(lib, newBase, newHash);
+                    // Bei lokaler Bearbeitung während des Schreibens stammen weitere Änderungen
+                    // vom Stand vor dem Schreiben. Eingelesene Änderungen sind noch nicht lokal
+                    // angewandt und dürfen beim nächsten Versuch nicht als Rücknahme gelten.
+                    if (wrote) SaveTeamBase(lib, TreeMerge.Snapshot(mine), newHash);
                     if (attempt < 3) continue;
                     return false;
                 }

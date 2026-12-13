@@ -96,8 +96,9 @@ Like a shared KeePass database: everyone works on the same `confCons.xml` on the
   of the folder selected in the tree. Dragging an entry from one library folder to another moves it between the files.
 - **Changes by others** are pulled in automatically (checked every 15 s); your own unsaved changes are kept.
 - **Your changes** are saved with **Ctrl+S** (or the "Team" toolbar button; the badge shows pending changes).
-  HostDeck merges per entry, so nobody's work is overwritten. If two people changed the *same* entry differently,
-  HostDeck asks which version to keep. An entry deleted by one person and changed by another is kept.
+  HostDeck merges independent edits. When an edit conflicts with another edit or a deletion, background sync
+  keeps your local copy and leaves the conflict open. On save, choose your version or the file version for all
+  conflicts in that library. This includes the contents of deleted folders. Choose “Decide later” or cancel to defer the save.
 - **Safe writes:** a lock file prevents simultaneous writes, the file is replaced atomically, and the previous version is
   backed up encrypted in the HostDeck database (last 10). Deleting the Team folder only disconnects; the file stays.
 - **Personal logins (e.g. RADIUS):** create them once in the vault and assign them to a team folder or entry. The

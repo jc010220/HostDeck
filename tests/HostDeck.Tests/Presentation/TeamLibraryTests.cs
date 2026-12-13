@@ -121,7 +121,7 @@ public sealed class TeamLibraryTests : IDisposable
         Assert.True(alice.SyncTeam(write: true));
 
         Edit(bob, () => Conn(bob, "sw01").Hostname = "10.0.0.200");
-        bobDialogs.ConfirmAnswer = false; // „Version aus der Datei übernehmen“
+        bobDialogs.ChooseAnswer = _ => 2; // „Version aus der Datei übernehmen“
         Assert.True(bob.SyncTeam(write: true));
         Assert.Equal("10.0.0.100", Conn(bob, "sw01").Hostname);
         Assert.Equal("10.0.0.100", ReadFile().Connections.Single(c => c.Name == "sw01").Hostname);
@@ -129,28 +129,30 @@ public sealed class TeamLibraryTests : IDisposable
         Edit(bob, () => Conn(bob, "sw01").Hostname = "10.0.0.201");
         Edit(alice, () => Conn(alice, "sw01").Hostname = "10.0.0.101");
         Assert.True(alice.SyncTeam(write: true));
-        bobDialogs.ConfirmAnswer = true; // „meine Version speichern“
+        bobDialogs.ChooseAnswer = _ => 1; // „meine Version speichern“
         Assert.True(bob.SyncTeam(write: true));
         Assert.Equal("10.0.0.201", ReadFile().Connections.Single(c => c.Name == "sw01").Hostname);
     }
 
     [Fact]
-    public void Deletion_is_synced_but_deleted_and_changed_elsewhere_is_kept()
+    public void Deletion_is_synced_but_a_concurrent_edit_can_be_kept_by_choice()
     {
         WriteTeamFile(Sample());
         var (alice, _, _) = User("alice");
-        var (bob, _, _) = User("bob");
+        var (bob, bobDialogs, _) = User("bob");
 
         Edit(alice, () => Conn(alice, "sw02").Parent!.Remove(Conn(alice, "sw02")));
         Assert.True(alice.SyncTeam(write: true));
         Assert.True(bob.SyncTeam(write: false));
         Assert.DoesNotContain(bob.TeamContainer!.Descendants(), n => n.Name == "sw02");
 
-        // Bob löscht dc01, Alice ändert es gleichzeitig ⇒ bleibt erhalten
+        // Bob löscht dc01, Alice ändert es gleichzeitig ⇒ Bob übernimmt bewusst die Änderung
         Edit(bob, () => Conn(bob, "dc01").Parent!.Remove(Conn(bob, "dc01")));
         Edit(alice, () => Conn(alice, "dc01").Hostname = "10.1.0.99");
         Assert.True(alice.SyncTeam(write: true));
+        bobDialogs.ChooseAnswer = _ => 2;
         Assert.True(bob.SyncTeam(write: true));
+        Assert.Contains("deleted locally", Assert.Single(bobDialogs.Choices).Message);
         Assert.Equal("10.1.0.99", ReadFile().Connections.Single(c => c.Name == "dc01").Hostname);
     }
 

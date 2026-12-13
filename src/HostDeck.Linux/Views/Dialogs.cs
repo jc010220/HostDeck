@@ -338,7 +338,7 @@ public sealed class ChoiceDialog : DialogWindow
 
     public ChoiceDialog(string title, string message, IReadOnlyList<string> options, int selected) : base(title, 480)
     {
-        Body.Children.Add(Text(message));
+        Body.Children.Add(new ScrollViewer { Content = Text(message), MaxHeight = 280 });
         _options = new ListBox { ItemsSource = options, MaxHeight = 360, SelectedIndex = Math.Clamp(selected, 0, Math.Max(0, options.Count - 1)) };
         _options.DoubleTapped += (_, _) => { if (_options.SelectedIndex >= 0) Close(true); };
         Body.Children.Add(_options);

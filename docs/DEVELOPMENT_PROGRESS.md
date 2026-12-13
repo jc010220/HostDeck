@@ -4,8 +4,8 @@
 
 ## Repository state
 
-- Branch: `security-hardening` (local only – **not pushed**, no release). Baseline `818949f` (1.2.5).
-- Commits: `git log --oneline 818949f..security-hardening`. There is one commit per finding group.
+- Branch: `main` (local only – **not pushed**, no release; work happens directly on `main`, no feature branches). Baseline `818949f` (1.2.5).
+- Commits: `git log --oneline 818949f..main`. There is one commit per finding group.
 - Push or release only after the owner explicitly approves.
 
 ## Done

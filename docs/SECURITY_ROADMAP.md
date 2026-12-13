@@ -1,6 +1,6 @@
 # HostDeck – Security Roadmap
 
-Baseline 1.2.5 (`818949f`). Work happens on the local branch `security-hardening`. Nothing is pushed or released without the owner's explicit approval.
+Baseline 1.2.5 (`818949f`). Work happens directly on the local `main` branch (no feature branches). Nothing is pushed or released without the owner's explicit approval.
 
 | Milestone | Content | Status |
 |---|---|---|

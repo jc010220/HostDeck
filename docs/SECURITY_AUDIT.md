@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Baseline | Version 1.2.5, commit `818949f6c110b9ff98aa2321c3bfc6c47a6d2255` |
-| Branch | `security-hardening` (local, **not pushed**) |
+| Branch | `main` (local, **not pushed**) |
 | Scope | Windows app (WPF), Linux app (Avalonia), Core/Storage/Import/Protocols/Presentation |
 | Test basis | Automated tests (xunit v3) on Linux; synthetic data only. Windows UI paths were **not** run interactively (no Windows host available). |
 

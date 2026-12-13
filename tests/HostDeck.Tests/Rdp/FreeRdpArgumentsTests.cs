@@ -19,6 +19,18 @@ public class FreeRdpArgumentsTests
 
     private static readonly FreeRdpOptions Options = new() { ParentWindow = 0x2a00007, Width = 1600, Height = 900, HomeDirectory = "/home/u" };
 
+    [Theory]
+    [InlineData(RdpDiskDrives.All)]
+    [InlineData(RdpDiskDrives.Local)]
+    public void Sharing_home_requires_an_explicit_directory_from_the_session_dialog(RdpDiskDrives selection)
+    {
+        var plan = Plan(s => s.Rdp.RedirectDiskDrives = selection);
+        Assert.True(FreeRdpArguments.RequestsHomeDirectory(plan));
+        Assert.DoesNotContain(FreeRdpArguments.Build(plan, Options with { HomeDirectory = null }),
+            arg => arg.StartsWith("/drive:", StringComparison.Ordinal));
+        Assert.Contains("/drive:home,/home/u", FreeRdpArguments.Build(plan, Options));
+    }
+
     [Fact]
     public void Secure_defaults()
     {

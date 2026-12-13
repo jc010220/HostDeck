@@ -60,7 +60,7 @@ again. Details, status and differences: **[docs/LINUX.md](docs/LINUX.md)**.
 | **Team** | Shared libraries (`confCons.xml` on a network share) with KeePass-style sync (**Ctrl+S**), several at once (one per team, or your own file on OneDrive), read-only mode for jump hosts |
 | **Security** | AES-256 encrypted database (SQLCipher v4) with Argon2id, credential vault with search, secure RDP defaults, import security check, no plain-text passwords on disk |
 | **mRemoteNG** | Import including password decryption (all formats 2.5–2.9, master password, full-file encryption), export back |
-| **Operations** | Online status in the tree, backups, automatic updates (network share/HTTP/GitHub), error log, theme System/Dark/Light |
+| **Operations** | Online status in the tree, backups, automatic updates (network share/HTTPS/GitHub), error log, theme System/Dark/Light |
 
 ### Keyboard shortcuts
 
@@ -107,10 +107,11 @@ Like a shared KeePass database: everyone works on the same `confCons.xml` on the
   that folder as the team library with "Read-only"; the newest `.xml` in it is loaded automatically.
 - **Team snippets:** tick "Share with the team" in the snippet dialog. They are stored next to the team file
   (`<name>.hostdeck-snippets.json`, encrypted with the team password if one is set) and saved immediately – no Ctrl+S
-  needed. Personal snippets stay in your own database. On a jump host, copy this file together with the XML.
+  needed. Sending a shared snippet with multi-execution enabled prompts you to review the recipients on each broadcast. Personal snippets stay in your own database. On a jump host, copy this file together with the XML.
 - **Library backups** (*Settings → Libraries*): a version of every save (Ctrl+S) in `HostDeck-Backups/versions` (time + user, kept N days, at least the last 20), plus daily copies of the team file and team snippets in `HostDeck-Backups` next
   to the team file, with subfolders `daily`, `weekly` and `monthly` (newest N per folder are kept). The rule is stored there
-  (`policy.json`) and applies to the whole team; the first team member who opens HostDeck each day creates the backup.
+  in a file specific to each library, e.g. `Team.xml.policy.json`. Existing `policy.json` settings remain the fallback until
+  you save a library's own rules. The first team member who opens HostDeck each day creates the backup.
   Read-only copies (jump hosts) never create backups. Files are 1:1 copies, encrypted with the team password if set.
 - **Personal folders:** right-click the tree → "New personal folder (top level, only for me)", or click the empty area of
   the tree first (removes the selection) and then "New folder". Everything outside the Team folder is personal.
@@ -151,8 +152,9 @@ error log in `%LOCALAPPDATA%\HostDeck\logs`.
 - **Automatic personal backups** (*Settings → Personal backups*, on by default): once a day an encrypted copy of database + key file is written
   to the backup folder (default `%APPDATA%\HostDeck\backups`; a network share, another drive or OneDrive is better).
 - **Retention (grandfather-father-son):** keeps the newest backup of each of the last 7 days, 4 weeks and 12 months
-  (adjustable) and deletes older automatic backups. The newest backup is always kept; only automatic backups (`HostDeck-Personal-AutoBackup_*`)
-  are ever deleted.
+  (adjustable). Each personal database records its own automatic backup pairs (`HostDeck-Personal-Managed_*`) and
+  verifies their hashes before cleanup. Older, untracked backups remain available for manual restore and require
+  separate housekeeping. Keep each user's backup directory private even on a shared server.
 - **Manual backup:** *Create personal backup …* suggests `HostDeck-Personal-Backup_yyyyMMdd.hdk`; never touched by the retention.
 - **Restore:** *Settings → Personal backups → Restore …*: pick a backup from the list (or any file); HostDeck checks it,
   shows its content, saves the current state as `HostDeck-Personal-BeforeRestore_…` and restarts with the restored data.
@@ -167,7 +169,9 @@ error log in `%LOCALAPPDATA%\HostDeck\logs`.
 2. Either point HostDeck directly at the GitHub repository (*Settings → Updates*; for a private repository also enter a
    fine-grained token with "Contents: Read-only"), or copy the release files (`RELEASES`, `releases.win.json`, `*.nupkg`,
    `HostDeck-win-Setup.exe`) to a share such as `\\server\software\HostDeck` and enter that share.
-3. Updates are downloaded in the background and installed on exit.
+3. With automatic updates enabled, HostDeck downloads updates in the background and installs them on exit.
+   Disabling automatic updates or changing the source or account invalidates pending updates. With automatic updates
+   disabled, a manual check asks before downloading and installing.
 
 ## Code signing
 

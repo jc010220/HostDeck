@@ -293,8 +293,9 @@ public sealed partial class MainViewModel
     private static bool SamePath(string? a, string? b)
     {
         if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
-        try { return string.Equals(System.IO.Path.GetFullPath(a.Trim()), System.IO.Path.GetFullPath(b.Trim()), StringComparison.OrdinalIgnoreCase); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase); }
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        try { return string.Equals(System.IO.Path.GetFullPath(a.Trim()), System.IO.Path.GetFullPath(b.Trim()), comparison); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return string.Equals(a.Trim(), b.Trim(), comparison); }
     }
 
     // ---- Schreibschutz (Jumphost) -----------------------------------------------------------------
@@ -680,75 +681,118 @@ public sealed partial class MainViewModel
     [RelayCommand]
     private async Task RestoreLibraryVersion()
     {
-        if (LibraryForCommand("Restore library version") is not { } lib) return;
+        if (LibraryForCommand("Restore library version") is not { } lib || !_loadSucceeded || IsLocked) return;
         var name = NameOf(lib);
         const string title = "Restore library version";
-        if (lib.ReadOnly)
+        if (lib.ReadOnly || lib.Busy || ContainerOf(lib) is null)
         {
-            _dialogs.ShowInfo(title, $"“{name}” is read-only here. Restore it on a workstation with write access.");
+            _dialogs.ShowInfo(title, $"“{name}” is read-only, unavailable or syncing. Restore it on a writable workstation after syncing.");
             return;
         }
-        if (TeamLibraryFile.Resolve(lib.Path) is not { } file || !File.Exists(file))
-        {
-            _dialogs.ShowError(title, "The library file is not reachable.");
-            return;
-        }
+
         RefreshTeamPending(lib);
         if (lib.Pending > 0)
         {
             _dialogs.ShowInfo(title, $"“{name}” has {lib.Pending} unsaved change(s). Save them (Ctrl+S) or discard them first, then restore.");
             return;
         }
-        var folder = HostDeck.Presentation.Team.TeamBackup.FolderFor(file);
-        var source = _dialogs.OpenFile($"{title} – saved versions and backups are in {folder}", "Library version (*.xml)|*.xml");
-        if (source is null) return;
-        if (SamePath(source, file)) { _dialogs.ShowInfo(title, "This is the library file itself – choose a saved version or backup."); return; }
 
-        TeamSnapshot version, current;
+        lib.Busy = true;
+        string source;
         try
         {
+            var treeVersion = _treeVersion;
+            var configured = lib.Path;
+            if (TeamLibraryFile.Resolve(configured) is not { } resolved || !File.Exists(resolved))
+            {
+                _dialogs.ShowError(title, "The library file is not reachable.");
+                return;
+            }
+            var file = Path.GetFullPath(resolved);
+            var known = _store.ReadDocument(lib.Doc(ResolvedFileDocument));
+            // Dateiauswahl und Inhaltsabgleich gehören zum regulären Sync. Beim Wiederherstellen
+            // darf auch eine gleichlautende Bestätigung keine neue Zieldatei autorisieren.
+            if (!SamePath(known, file))
+            {
+                _dialogs.ShowError(title, $"The selected library file has changed. Sync (Ctrl+S) to review it before restoring.\n\n" +
+                    $"Last synced file\n{known}\n\nCurrent file\n{file}");
+                return;
+            }
+
+            var folder = HostDeck.Presentation.Team.TeamBackup.FolderFor(file);
+            var selected = _dialogs.OpenFile($"{title} – saved versions and backups are in {folder}", "Library version (*.xml)|*.xml");
+            if (selected is null) return;
+            source = Path.GetFullPath(selected);
+            if (SamePath(source, file)) { _dialogs.ShowInfo(title, "This is the library file itself – choose a saved version or backup."); return; }
+
             var ask = AskTeamPassword();
             var password = PasswordOf(lib);
-            version = await Io(() => TeamLibraryFile.Read(source, password, ask));
-            current = await Io(() => TeamLibraryFile.Read(file, password, ask));
-        }
-        catch (Exception ex) when (ex is ConfConsAuthenticationException or ConfConsFormatException or IOException or UnauthorizedAccessException)
-        {
-            if (ex is not ConfConsAuthenticationException { Cancelled: true })
-                _dialogs.ShowError(title, $"The version could not be opened:\n{ex.Message}\n\nNothing was changed.");
-            return;
-        }
-        if (TeamLibraryFile.ProtectionProblem(current.Info) is { } problem) { _dialogs.ShowError(title, problem); return; }
+            var current = await Io(() => TeamLibraryFile.Read(file, password, ask));
+            if (current.Hash != _store.ReadDocument(lib.Doc(TeamHashDocument)) ||
+                (!current.Info.CustomMasterPassword && password is not null))
+            {
+                _dialogs.ShowError(title, $"The file or its password protection changed since the last sync. Sync before restoring.\n\n{file}");
+                return;
+            }
+            var version = await Io(() => TeamLibraryFile.Read(source, password, ask));
+            var problem = TeamLibraryFile.ProtectionProblem(current.Info) ?? TeamLibraryFile.ProtectionProblem(version.Info);
+            if (problem is not null) { _dialogs.ShowError(title, problem); return; }
+            if (version.Info.CustomMasterPassword && !current.Info.CustomMasterPassword)
+            {
+                _dialogs.ShowError(title, "The selected version is password-protected. Set a password on the library before restoring it.");
+                return;
+            }
 
-        var nodes = Flatten(version.Children).ToList();
-        var summary = $"{nodes.OfType<ConnectionNode>().Count()} connection(s) in {nodes.OfType<FolderNode>().Count()} folder(s)";
-        if (!_dialogs.Confirm(title,
-                $"Restore “{System.IO.Path.GetFileName(source)}” into “{name}”?\n\nIt contains {summary}.\n\n" +
-                "This replaces the current content of the library file for EVERYONE. The current state is kept as a saved version " +
-                "(if versions are on) and in HostDeck's local library backups. The file keeps its current password protection."))
-            return;
+            var nodes = Flatten(version.Children).ToList();
+            var ids = nodes.Select(n => n.Id).ToHashSet();
+            if (SessionTree.Tree.Root.Descendants().Any(n => ids.Contains(n.Id) && LibraryOf(n) != lib))
+            {
+                _dialogs.ShowError(title, "The selected version contains entries that already exist outside this library.");
+                return;
+            }
+            var summary = $"{nodes.OfType<ConnectionNode>().Count()} connection(s) in {nodes.OfType<FolderNode>().Count()} folder(s)";
+            if (IsLocked || !_dialogs.Confirm(title,
+                    $"Restore {summary} for everyone using “{name}”?\n\nSaved version\n{source}\n\nFile to replace\n{file}\n\n" +
+                    "HostDeck will back up the current library locally before replacing it. The current password protection is kept."))
+                return;
 
-        try
-        {
+            void ValidateRestore()
+            {
+                if (TeamLibraryFile.HashOf(TeamLibraryFile.ReadShared(source)) != version.Hash ||
+                    !SamePath(TeamLibraryFile.Resolve(configured), file) || !SamePath(lib.Path, configured) ||
+                    lib.ReadOnly || IsLocked || _treeVersion != treeVersion)
+                    throw new TeamFileChangedException();
+            }
+
+            if (IsLocked || lib.ReadOnly || !Libraries.Contains(lib) || ContainerOf(lib) is null || _treeVersion != treeVersion)
+                throw new TeamFileChangedException();
             byte[]? previous = null;
             await Io(() => TeamLibraryFile.Write(file, version.Children, current.Info, current.Password, current.Hash,
-                c => { previous = c; BackupTeamFile(lib, c); }));
+                c => { BackupTeamFile(lib, c); previous = c; }, validateRestore: ValidateRestore));
             await SaveTeamVersionAsync(file, previous);
             AppLog.Info($"Library '{name}': version restored ({nodes.Count} entries).");
         }
         catch (TeamFileChangedException)
         {
-            _dialogs.ShowError(title, "The library file was changed by someone else in the meantime. Nothing was restored – sync and try again.");
+            _dialogs.ShowError(title, "The source, destination or local state changed. Nothing was restored. Sync and try again.");
             return;
         }
-        catch (Exception ex) when (ex is TeamFileLockedException or TeamFileProtectionException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is ConfConsAuthenticationException or ConfConsFormatException or TeamFileLockedException
+                                   or TeamFileProtectionException or IOException or UnauthorizedAccessException)
         {
-            _dialogs.ShowError(title, $"Restoring failed: {ex.Message}\n\nNothing was changed.");
+            if (ex is not ConfConsAuthenticationException { Cancelled: true })
+                _dialogs.ShowError(title, $"Restoring failed. {ex.Message}");
             return;
         }
-        await SyncLibraryAsync(lib, write: false, interactive: true);
-        SecurityEvents.Record(SecurityEventKind.LibraryVersionRestored, $"library={name} source={System.IO.Path.GetFileName(source)}");
-        _dialogs.ShowInfo(title, $"“{name}” was restored from {System.IO.Path.GetFileName(source)}. Colleagues get it with their next sync.");
+        finally { lib.Busy = false; }
+
+        SecurityEvents.Record(SecurityEventKind.LibraryVersionRestored, $"library={name} source={Path.GetFileName(source)}");
+        if (!await SyncLibraryAsync(lib, write: false, interactive: true))
+        {
+            _dialogs.ShowError(title, "The shared file was restored. The local copy could not be refreshed. Sync again with Ctrl+S.");
+            return;
+        }
+        _dialogs.ShowInfo(title, $"“{name}” was restored from {Path.GetFileName(source)}. Colleagues get it with their next sync.");
     }
 
     /// <summary>mRemoteNG/BouncyCastle verarbeitet nur Latin-1-Zeichen (1 Byte pro Zeichen).</summary>
@@ -1353,11 +1397,14 @@ public sealed partial class MainViewModel
         Dictionary<Guid, string> confirmed;
         try { confirmed = JsonSerializer.Deserialize<Dictionary<Guid, string>>(_store.ReadDocument(ConfirmedSnippetsDocument) ?? "{}") ?? []; }
         catch (JsonException) { confirmed = []; }
-        var hash = SnippetHash(snippet.Command, snippet.Execute);
-        if (confirmed.TryGetValue(snippet.Id, out var known) && known == hash) return true;
-        if (snippet.LibraryId is null) return true; // gerade selbst angelegt, noch nicht abgeglichen
+        if (IsLocked) return false;
+        var recipients = SnippetRecipients();
+        var hash = SnippetHash(snippet.LibraryId, snippet.Command, snippet.Execute);
+        // Eine Einzelbestätigung gilt nie für eine Ausführung auf mehreren Systemen.
+        if (recipients is null && (snippet.LibraryId is null ||
+            (confirmed.TryGetValue(snippet.Id, out var known) && known == hash))) return true;
         // HD-14: vollständige, nummerierte Vorschau mit sichtbar gemachten unsichtbaren Zeichen – nie abgeschnitten
-        var preview = SnippetPreview.Build(snippet.Command, snippet.Execute, IsMultiExecutionEnabled);
+        var preview = SnippetPreview.Build(snippet.Command, snippet.Execute, recipients is not null);
         if (!preview.Reviewable)
         {
             _dialogs.ShowError("Shared snippet",
@@ -1366,23 +1413,26 @@ public sealed partial class MainViewModel
             return false;
         }
         if (!_dialogs.Confirm("Run shared snippet?",
-                $"“{snippet.Name}” is shared through a library and is new or was changed since you last ran it.\n\n{preview.Text}\n\n" +
+                $"Review the shared snippet “{snippet.Name}” before sending it.\n\n{preview.Text}\n\n" +
+                (recipients is null ? "" : recipients + "\n\n") +
                 (snippet.Execute ? "Enter is sent automatically. " : "") + "Run it?"))
             return false;
+        if (IsLocked || recipients != SnippetRecipients() || hash != SnippetHash(snippet.LibraryId, snippet.Command, snippet.Execute)) return false;
+        if (recipients is not null) return true;
         confirmed[snippet.Id] = hash;
         _store.WriteDocument(ConfirmedSnippetsDocument, JsonSerializer.Serialize(confirmed));
         return true;
     }
 
-    private static string SnippetHash(string command, bool execute) =>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(command + "\0" + execute)));
+    private static string SnippetHash(string? library, string command, bool execute) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { version = 2, library, command, execute }))));
 
-    private void MarkSnippetConfirmed(Guid id, string command, bool execute)
+    private void MarkSnippetConfirmed(string library, Guid id, string command, bool execute)
     {
         Dictionary<Guid, string> confirmed;
         try { confirmed = JsonSerializer.Deserialize<Dictionary<Guid, string>>(_store.ReadDocument(ConfirmedSnippetsDocument) ?? "{}") ?? []; }
         catch (JsonException) { confirmed = []; }
-        confirmed[id] = SnippetHash(command, execute);
+        confirmed[id] = SnippetHash(library, command, execute);
         _store.WriteDocument(ConfirmedSnippetsDocument, JsonSerializer.Serialize(confirmed));
     }
 
@@ -1445,7 +1495,7 @@ public sealed partial class MainViewModel
         var libs = Libraries;
         var lib = libs.FirstOrDefault(l => l.Id == libraryId) ?? libs.FirstOrDefault(l => !l.ReadOnly);
         if (lib is null || lib.ReadOnly) return;
-        if (entry.DeletedUtc is null) MarkSnippetConfirmed(entry.Id, entry.Command, entry.Execute); // eigener Befehl ⇒ keine Rückfrage
+        if (entry.DeletedUtc is null) MarkSnippetConfirmed(lib.Id, entry.Id, entry.Command, entry.Execute); // eigener Befehl ⇒ keine Rückfrage
         var pending = TeamSnippetFile.Merge(LoadSnippetDoc(lib.Doc(TeamSnippetsPendingDocument)), [entry]);
         _store.WriteDocument(lib.Doc(TeamSnippetsPendingDocument), JsonSerializer.Serialize(pending));
         await SyncTeamSnippetsAsync(lib);

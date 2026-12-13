@@ -63,6 +63,13 @@ public class TerminalViewModelIntegrationTests
 
         // Mit Multi-Exec: beide
         vm.IsMultiExecutionEnabled = true;
+        var recipients = vm.MultiExecRecipients(tab1.Terminal);
+        Assert.Contains("recipients (2)", recipients);
+        Assert.Contains(tab1.Terminal.ConnectedEndpoint, recipients);
+        tab2.IsMultiExecutionTarget = false;
+        Assert.Contains("recipients (1)", vm.MultiExecRecipients(tab1.Terminal));
+        Assert.Null(vm.MultiExecRecipients(tab2.Terminal));
+        tab2.IsMultiExecutionTarget = true;
         tab1.Terminal.OnUserInput("echo multi-$((50+5))\r");
         Assert.True(await WaitUntil(() => out1.Text.Contains("multi-55") && out2.Text.Contains("multi-55")), out2.Text);
 

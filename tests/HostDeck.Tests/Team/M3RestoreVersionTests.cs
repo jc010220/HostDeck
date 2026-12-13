@@ -106,4 +106,111 @@ public sealed class M3RestoreVersionTests : IDisposable
         await alice.RestoreLibraryVersionCommand.ExecuteAsync(null);
         Assert.Equal(before, File.ReadAllBytes(TeamFile));
     }
+
+    [Fact]
+    public async Task Restore_requires_review_when_the_configured_folder_selects_another_file()
+    {
+        Seed(null, "current");
+        var original = File.ReadAllBytes(TeamFile);
+        var source = Path.Combine(_dir, "old.xml");
+        File.Copy(TeamFile, source);
+        var (vm, dialogs, _, store) = Create();
+        store.Location = Path.Combine(_dir, "alice", "hostdeck.db");
+        var share = Path.GetDirectoryName(TeamFile)!;
+        File.SetLastWriteTimeUtc(TeamFile, DateTime.UtcNow.AddDays(-1));
+        Assert.True(await vm.ConnectTeamLibraryAsync(share, false));
+
+        var other = Path.Combine(share, "other.xml");
+        var different = new ConnectionTree();
+        different.Root.Add(new ConnectionNode("other") { Hostname = "192.0.2.55" });
+        new ConfConsExporter().ExportFile(different, other);
+        var before = File.ReadAllBytes(other);
+        Assert.Equal(other, TeamLibraryFile.Resolve(share));
+        dialogs.FileToOpen = source;
+        dialogs.ConfirmAnswer = true;
+        await vm.RestoreLibraryVersionCommand.ExecuteAsync(null);
+
+        Assert.Equal(original, File.ReadAllBytes(TeamFile));
+        Assert.Equal(before, File.ReadAllBytes(other));
+        Assert.Contains(dialogs.Errors, msg => msg.Contains(TeamFile) && msg.Contains(other));
+        Assert.False(await vm.SyncTeamAsync(write: false, interactive: false));
+        Assert.Equal(["current"], Names(vm));
+    }
+
+    [Fact]
+    public async Task Restore_refuses_an_unsynced_file_change_even_if_the_path_matches()
+    {
+        Seed(null, "current");
+        var source = Path.Combine(_dir, "old.xml");
+        File.Copy(TeamFile, source);
+        var (vm, dialogs) = await UserAsync("alice", null);
+        Seed(null, "newer");
+        var before = File.ReadAllBytes(TeamFile);
+        dialogs.FileToOpen = source;
+        await vm.RestoreLibraryVersionCommand.ExecuteAsync(null);
+        Assert.Equal(before, File.ReadAllBytes(TeamFile));
+        Assert.Contains(dialogs.Errors, msg => msg.Contains("last sync"));
+    }
+
+    [Theory]
+    [InlineData("backup")]
+    [InlineData("source")]
+    [InlineData("target")]
+    [InlineData("folder")]
+    public async Task Restore_aborts_on_failed_backup_or_a_change_during_the_backup(string reason)
+    {
+        Seed(null, "old");
+        var source = Path.Combine(_dir, "old.xml");
+        File.Copy(TeamFile, source);
+        Seed(null, "current");
+        var expected = File.ReadAllBytes(TeamFile);
+        var (vm, dialogs, _, store) = Create();
+        store.Location = Path.Combine(_dir, "alice", "hostdeck.db");
+        var share = Path.GetDirectoryName(TeamFile)!;
+        File.SetLastWriteTimeUtc(TeamFile, DateTime.UtcNow.AddDays(-1));
+        Assert.True(await vm.ConnectTeamLibraryAsync(share, false));
+
+        dialogs.FileToOpen = source;
+        dialogs.ConfirmAnswer = true;
+        store.OnWriteDocument = name =>
+        {
+            if (!name.StartsWith("team-backup-", StringComparison.Ordinal)) return;
+            store.OnWriteDocument = null;
+            switch (reason)
+            {
+                case "backup": throw new IOException("Synthetic backup failure");
+                case "source": File.Copy(TeamFile, source, overwrite: true); break;
+                case "target":
+                    Seed(null, "changed meanwhile");
+                    expected = File.ReadAllBytes(TeamFile);
+                    break;
+                case "folder": File.Copy(source, Path.Combine(share, "newer.xml")); break;
+            }
+        };
+
+        await vm.RestoreLibraryVersionCommand.ExecuteAsync(null);
+        Assert.Null(store.OnWriteDocument);
+        Assert.Contains(dialogs.ConfirmMessages, msg => msg.Contains(TeamFile) && msg.Contains(source));
+        Assert.NotEmpty(dialogs.Errors);
+        Assert.Equal(expected, File.ReadAllBytes(TeamFile));
+        Assert.Equal(["current"], Names(vm));
+        Assert.False(File.Exists(TeamFile + ".hostdeck-tmp"));
+        Assert.False(vm.Libraries[0].Busy);
+    }
+
+    [Fact]
+    public async Task Restore_never_weakens_a_protected_backup_into_an_unprotected_library()
+    {
+        Seed(Password, "protected");
+        var source = Path.Combine(_dir, "protected.xml");
+        File.Copy(TeamFile, source);
+        Seed(null, "unprotected");
+        var before = File.ReadAllBytes(TeamFile);
+        var (vm, dialogs) = await UserAsync("alice", null);
+        dialogs.Passwords.Enqueue(Password);
+        dialogs.FileToOpen = source;
+        await vm.RestoreLibraryVersionCommand.ExecuteAsync(null);
+        Assert.Equal(before, File.ReadAllBytes(TeamFile));
+        Assert.Contains(dialogs.Errors, msg => msg.Contains("password-protected"));
+    }
 }

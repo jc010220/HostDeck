@@ -82,6 +82,8 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     [ObservableProperty] private SftpBrowserViewModel? _sftp;
 
     public bool IsConnected => _session?.IsConnected == true;
+    // Ein nachträglich umbenannter Eintrag darf das verbundene Ziel in der Vorschau nicht ändern.
+    internal string ConnectedEndpoint { get; private set; } = "";
 
     public bool IsSsh => _tab.Protocol is ProtocolKind.Ssh2 or ProtocolKind.Ssh1;
     public bool IsSerial => _tab.Protocol == ProtocolKind.Serial;
@@ -113,6 +115,7 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     private async Task ConnectSerialAsync(CancellationToken ct)
     {
         var portName = _tab.Connection.Hostname.Trim();
+        ConnectedEndpoint = portName;
         var s = _tab.Settings.Serial;
         var d = ConnectionSettings.Defaults.Serial;
         var line = new SerialLine(portName, s.BaudRate ?? d.BaudRate!.Value, s.DataBits ?? d.DataBits!.Value,
@@ -244,7 +247,8 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     private async Task ConnectTelnetAsync(bool raw, CancellationToken ct)
     {
         var host = _tab.Connection.Hostname;
-        var port = _tab.Settings.Port ?? (raw ? 23 : 23);
+        var port = _tab.Settings.Port ?? 23;
+        ConnectedEndpoint = $"{host}:{port}";
         SetState(SessionState.Connecting);
         WriteStatus($"Connecting ({(raw ? "raw TCP" : "Telnet")}) to {host}:{port} …" + (raw ? "" : "  (unencrypted!)") + "  – Esc cancels");
         // Raw-TCP: niemals automatisch Zugangsdaten senden (unverschlüsselt, kein Login-Protokoll).
@@ -283,6 +287,7 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     private async Task ConnectSshAsync(CancellationToken ct)
     {
         var endpoint = BuildEndpoint();
+        ConnectedEndpoint = $"{endpoint.Host}:{endpoint.Port}";
         SetState(SessionState.Connecting);
         WriteStatus($"Connecting to {endpoint.Username}@{endpoint.Host}:{endpoint.Port} …  – Esc cancels");
 
@@ -600,20 +605,24 @@ public sealed partial class SftpBrowserViewModel : ObservableObject, IAsyncDispo
     [RelayCommand]
     private Task Download(IList<object>? selection)
     {
-        var entries = selection?.OfType<RemoteEntry>().Where(e => !e.IsDirectory).ToList() ?? [];
+        var entries = selection?.OfType<RemoteEntry>().ToList() ?? [];
         if (entries.Count == 0) return Task.CompletedTask;
+        if (entries.All(e => e.IsDirectory)) return DownloadToAsync(entries, "");
         var folder = _dialogs.PickFolder("Target folder for the download");
         return folder is null ? Task.CompletedTask : DownloadToAsync(entries, folder);
     }
 
     internal async Task DownloadToAsync(IReadOnlyList<RemoteEntry?> entries, string folder)
     {
-        if (_sftp is null) return;
-        Directory.CreateDirectory(folder);
         // HD-20: Ordner werden (noch) nicht heruntergeladen – nicht still übergehen, sondern melden
         var files = entries.OfType<RemoteEntry>().Where(e => !e.IsDirectory).ToList();
         var skipped = entries.OfType<RemoteEntry>().Where(e => e.IsDirectory).Select(e => (e.Name, "folders are not downloaded")).ToList();
-        var sftp = _sftp;
+        if (files.Count == 0)
+        {
+            if (skipped.Count > 0) Report("Download", "downloaded", new TransferReport(0, 0, [], skipped, false), "");
+            return;
+        }
+        if (_sftp is not { } sftp) return;
         var report = await TransferAsync(files.Select(f => f.Name).ToList(), (i, progress) => sftp.DownloadAsync(files[i], folder, progress), skipped);
         Report("Download", "downloaded", report, $" to {folder}");
     }

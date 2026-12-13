@@ -302,7 +302,7 @@ public sealed class PasteConfirmDialog : DialogWindow
 
     public PasteConfirmDialog(string intro, string text, bool canSkip) : base("Paste into terminal", 640)
     {
-        Body.Children.Add(Text(intro));
+        Body.Children.Add(new ScrollViewer { Content = Text(intro), MaxHeight = 150 });
         _editor = new TextBox
         {
             Text = text, AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap,

@@ -21,7 +21,7 @@ public static class TerminalOptions
     public static Func<bool> RightClickMenu { get; set; } = () => true;
     public static Func<bool> ConfirmMultiLinePaste { get; set; } = () => true;
     public static Action? MultiLinePasteConfirmationTurnedOff { get; set; }
-    public static Func<bool> MultiExecActive { get; set; } = () => false;
+    public static Func<TerminalSessionViewModel?, string?> Recipients { get; set; } = _ => null;
     public static Func<bool> CtrlVPaste { get; set; } = () => false;
     public static Action<double>? FontSizeChanged { get; set; }
     public static Action<SessionTabViewModel>? TabActivated { get; set; }
@@ -183,16 +183,18 @@ public sealed class TerminalView : Panel, IDisposable
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { return; }
         if (string.IsNullOrEmpty(text) || _disposed) return;
 
-        var multiExec = TerminalOptions.MultiExecActive();
+        var recipients = TerminalOptions.Recipients(_terminal);
+        var multiExec = recipients is not null;
         var decision = PastePolicy.Prepare(text, multiExec, TerminalOptions.ConfirmMultiLinePaste());
         var toSend = decision.Text;
         if (decision.NeedsConfirmation)
         {
-            var dialog = new PasteConfirmDialog(PastePolicy.DialogIntro(decision, multiExec), decision.DialogText, canSkip: !decision.Forced);
+            var dialog = new PasteConfirmDialog(PastePolicy.DialogIntro(decision, multiExec, recipients), decision.DialogText, canSkip: !decision.Forced);
             if (dialog.ShowModal(TopLevel.GetTopLevel(this) as Window) != true) { FocusTerminal(); return; }
             if (dialog.DontAskAgain && !decision.Forced) TerminalOptions.MultiLinePasteConfirmationTurnedOff?.Invoke();
             toSend = dialog.EditedText;
         }
+        if (recipients != TerminalOptions.Recipients(_terminal)) return;
         _control.ScrollToBottom();
         _terminal.OnUserInput(PastePolicy.ToTerminalInput(toSend, _emulator.BracketedPaste));
         FocusTerminal();

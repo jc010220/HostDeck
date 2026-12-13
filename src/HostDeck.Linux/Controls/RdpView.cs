@@ -145,8 +145,22 @@ public sealed class RdpView : Panel, IDisposable
             plan = Rebuild(plan, password);
         }
 
+        // Auch eine Team-Datei kann „Alle Laufwerke“ enthalten. Den persönlichen Ordner
+        // nur für diese Sitzung und nach einer lokalen, ausdrücklichen Auswahl freigeben.
+        string? home = null;
+        if (FreeRdpArguments.RequestsHomeDirectory(plan))
+        {
+            if (HostDeck.Presentation.Services.AppLockState.IsLocked) return;
+            var folder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var choice = new LinuxDialogService().Choose("Share home directory?",
+                $"The RDP settings request drive redirection to {plan.Server}:{plan.Port}. " +
+                $"Sharing {folder} gives the remote computer access to your personal files, including hidden folders.",
+                ["Connect without sharing files", "Share my entire home directory for this session"]);
+            if (choice is null) { _vm.ReportError("Connection cancelled."); UpdateOverlay(); return; }
+            if (choice == 1) home = folder;
+        }
         _host.IsVisible = true; // Fenster anlegen lassen
-        Dispatcher.UIThread.Post(() => StartProcess(exe, plan, scale), DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() => StartProcess(exe, plan, scale, home), DispatcherPriority.Background);
     }
 
     private static RdpPlan Rebuild(RdpPlan plan, string password) => new()
@@ -157,9 +171,15 @@ public sealed class RdpView : Panel, IDisposable
         Properties = plan.Properties, NonScriptable = plan.NonScriptable, RedirectDriveLetters = plan.RedirectDriveLetters,
     };
 
-    private void StartProcess(string exe, RdpPlan plan, double scale)
+    private void StartProcess(string exe, RdpPlan plan, double scale, string? home)
     {
         if (_disposed) return;
+        if (HostDeck.Presentation.Services.AppLockState.IsLocked)
+        {
+            _vm.ReportError("Connecting cancelled (HostDeck is locked).");
+            UpdateOverlay();
+            return;
+        }
         if (_host.Window == IntPtr.Zero)
         {
             _vm.ReportError("The session window could not be created.");
@@ -171,7 +191,7 @@ public sealed class RdpView : Panel, IDisposable
             ParentWindow = (ulong)_host.Window,
             Width = (int)(Math.Max(200, Bounds.Width) * scale),
             Height = (int)(Math.Max(200, Bounds.Height) * scale),
-            HomeDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            HomeDirectory = home,
             Title = $"{_vm.Tab.Title} – HostDeck",
         });
         Log.Info($"RDP: {exe} {FreeRdpArguments.Redact(args)}");
@@ -179,7 +199,9 @@ public sealed class RdpView : Panel, IDisposable
         try
         {
             var process = _process = FreeRdpProcess.Start(exe, args);
-            process.CertificatePrompt += prompt => Dispatcher.UIThread.Post(() => AskCertificate(process, prompt));
+            // Die Zertifikatsfrage gehört zum gestarteten Prozess, auch wenn sich der Baumeintrag ändert.
+            var server = plan.Server;
+            process.CertificatePrompt += prompt => Dispatcher.UIThread.Post(() => AskCertificate(process, server, prompt));
             process.Exited += code => Dispatcher.UIThread.Post(() => OnExited(process, code));
             _vm.ReportConnecting();
             WatchForWindow(process);
@@ -209,7 +231,7 @@ public sealed class RdpView : Panel, IDisposable
         timer.Start();
     }
 
-    private void AskCertificate(FreeRdpProcess process, FreeRdpCertificatePrompt prompt)
+    private void AskCertificate(FreeRdpProcess process, string server, FreeRdpCertificatePrompt prompt)
     {
         if (process != _process || process.HasExited) return;
         if (HostDeck.Presentation.Services.AppLockState.IsLocked)
@@ -218,7 +240,7 @@ public sealed class RdpView : Panel, IDisposable
             Log.Info("RDP: certificate prompt rejected while HostDeck is locked");
             return;
         }
-        var dialog = new RdpCertificateDialog(_vm.Tab.Connection.Hostname, prompt);
+        var dialog = new RdpCertificateDialog(server, prompt);
         dialog.ShowModal(TopLevel.GetTopLevel(this) as Window);
         process.AnswerCertificate(dialog.Answer);
     }

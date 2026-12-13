@@ -15,7 +15,7 @@ public enum SessionState { Disconnected, Connecting, Connected, Failed }
 public sealed partial class SessionTabViewModel : ObservableObject
 {
     /// <param name="liveEntry">Aktueller Stand des Eintrags (gleiche ID) – Team-Sync/Wiederherstellung ersetzen Knoten.</param>
-    /// <param name="vaultForReconnect">Vault für den erneuten Verbindungsaufbau (inkl. Zielbestätigung persönlicher Logins).</param>
+    /// <param name="vaultForReconnect">Vault für jeden Verbindungsaufbau (inkl. Zielbestätigung persönlicher Logins).</param>
     public SessionTabViewModel(ConnectionNode connection, CredentialVault vault, bool isTransient,
         Func<ConnectionNode, CredentialVault>? vaultForReconnect = null, Func<ConnectionNode, ConnectionNode?>? liveEntry = null)
     {
@@ -39,7 +39,6 @@ public sealed partial class SessionTabViewModel : ObservableObject
 
     private readonly Func<ConnectionNode, CredentialVault> _vaultForReconnect;
     private readonly Func<ConnectionNode, ConnectionNode?> _liveEntry;
-    private bool _connectedBefore;
 
     public Guid TabId { get; } = Guid.NewGuid();
     public ConnectionNode Connection { get; private set; }
@@ -49,40 +48,45 @@ public sealed partial class SessionTabViewModel : ObservableObject
 
     /// <summary>Quick-Connect wurde als Verbindung gespeichert (HD-12) – ab jetzt ein normaler Tab.</summary>
     public void MarkSaved() => IsTransient = false;
-    /// <summary>Effektive Einstellungen (Vererbung + Defaults), aufgelöst beim Öffnen und vor jedem erneuten Verbinden.</summary>
+    /// <summary>Effektive Einstellungen (Vererbung + Defaults), aufgelöst beim Öffnen und vor jedem Verbindungsaufbau.</summary>
     public ConnectionSettings Settings { get; private set; }
     /// <summary>Zugangsdaten passend zu <see cref="Settings"/> – nie aus einem älteren Stand des Eintrags (HD-02).</summary>
     public ResolvedCredentials Credentials { get; private set; }
 
     /// <summary>
-    /// Vor jedem Verbindungsaufbau aufrufen (alle Engines). Beim ersten Mal gilt der Stand vom Öffnen; bei jedem weiteren
-    /// Mal werden Ziel, Einstellungen und Zugangsdaten neu aus dem Eintrag aufgelöst – samt Zielbestätigung für
-    /// persönliche Logins. So gehen nach einer Bearbeitung nie alte Zugangsdaten an ein neues Ziel (HD-02).
+    /// HD-02: Auch zwischen Öffnen und erstem Aufbau kann der Eintrag geändert, ersetzt oder
+    /// gelöscht werden. Ziel, geerbte Einstellungen und Login immer gemeinsam neu auflösen.
     /// </summary>
-    /// <returns><c>null</c> = verbinden; sonst Grund, warum dieser Tab nicht mehr verbinden kann.</returns>
+    /// <returns><c>null</c> = verbinden, sonst Grund, warum dieser Tab nicht mehr verbinden kann.</returns>
     public string? PrepareConnect()
     {
         if (PolicyBlock is not null) return PolicyBlock;
-        if (!_connectedBefore)
-        {
-            _connectedBefore = true;
-            return null;
-        }
-        var live = _liveEntry(Connection) ?? Connection;
-        var settings = Services.SecurityPolicy.Current.Restrict(SettingsResolver.Resolve(live));
+        var policy = Services.SecurityPolicy.Current;
+        if (policy.BlockReason(Protocol) is { } blocked) return blocked;
+        var live = _liveEntry(Connection);
+        if (live is null) return $"“{Connection.Name}” is no longer in the connection tree. Close this tab.";
+        var settings = policy.Restrict(SettingsResolver.Resolve(live));
         if ((settings.Protocol ?? ProtocolKind.Rdp) != Protocol)
             return $"The protocol of “{live.Name}” was changed to {(settings.Protocol ?? ProtocolKind.Rdp).DisplayName()} – close this tab and open the entry again.";
-        // Erst Ziel/Einstellungen übernehmen, dann den Vault erfragen: die Zielbestätigung prüft das aktuelle Ziel
+
+        // Während des Bestätigungsdialogs kann der Dispatcher einen Team-Abgleich verarbeiten.
+        var target = MainViewModel.TargetKey(live);
+        var vault = _vaultForReconnect(live);
+        if (_liveEntry(live) != live || MainViewModel.TargetKey(live) != target)
+            return "The entry changed while connecting. Check the target and try again.";
+
         Connection = live;
         Settings = settings;
-        Credentials = CredentialResolver.Resolve(live, _vaultForReconnect(live));
+        Credentials = CredentialResolver.Resolve(live, vault);
+        var host = live.Hostname;
+        Title = live.Name;
         OnPropertyChanged(nameof(Connection));
         OnPropertyChanged(nameof(Settings));
         OnPropertyChanged(nameof(Credentials));
         OnPropertyChanged(nameof(Endpoint));
         OnPropertyChanged(nameof(UserDisplay));
         OnPropertyChanged(nameof(ToolTip));
-        return null;
+        return live.Hostname == host ? null : "The host changed while connecting. Check the target and try again.";
     }
 
     /// <summary>Protokoll beim Öffnen – bestimmt die Engine des Tabs und ändert sich nicht.</summary>

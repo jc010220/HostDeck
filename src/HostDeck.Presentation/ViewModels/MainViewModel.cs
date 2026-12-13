@@ -69,19 +69,22 @@ public sealed partial class MainViewModel : ObservableObject
     private SessionTabViewModel CreateTab(ConnectionNode connection, CredentialVault vault, bool transient)
     {
         // Persönliche Vault-Logins nie unbemerkt an ein Ziel senden, das die Team-Datei geändert hat
-        var fullVault = vault;
-        if (!transient && !ConfirmTeamTarget(connection, vault)) vault = new CredentialVault();
-        // HD-02: Vor jedem erneuten Verbinden Ziel erneut prüfen (Eintrag kann inzwischen bearbeitet/synchronisiert sein)
+        var declinedTarget = !transient && !ConfirmTeamTarget(connection, vault) ? TargetKey(connection) : null;
+        if (declinedTarget is not null) vault = new CredentialVault();
+        // HD-02: Auch vor dem verzögerten Erstaufbau den aktuellen Baum und dessen Vault verwenden.
         SessionTabViewModel? self = null;
         var tab = self = new SessionTabViewModel(connection, vault, transient,
             live =>
             {
-                // Noch flüchtig ⇒ ohne Vault; als Verbindung gespeichert (HD-12) ⇒ wie jeder andere Eintrag
-                if (self!.IsTransient) return fullVault;
-                var reconnectVault = transient ? SessionTree.Tree.Vault : fullVault;
-                return ConfirmTeamTarget(live, reconnectVault) ? reconnectVault : new CredentialVault();
+                if (self!.IsTransient) return new CredentialVault();
+                // Ein „Nein“ beim Öffnen für diesen Verbindungsversuch respektieren, ohne doppelt zu fragen.
+                var declined = declinedTarget;
+                declinedTarget = null;
+                if (declined is not null && TargetKey(live) == declined) return new CredentialVault();
+                var currentVault = SessionTree.Tree.Vault;
+                return ConfirmTeamTarget(live, currentVault) ? currentVault : new CredentialVault();
             },
-            stale => self!.IsTransient && stale.Parent is null ? stale : FindConnection(stale.Id) ?? stale);
+            stale => self!.IsTransient && stale.Parent is null ? stale : FindConnection(stale.Id));
         tab.ActionRequested += OnTabAction;
         tab.EndedNormally += t =>
         {
@@ -126,18 +129,22 @@ public sealed partial class MainViewModel : ObservableObject
     private ConnectionNode? FindConnection(Guid id) =>
         SessionTree.Tree.Root.Descendants().OfType<ConnectionNode>().FirstOrDefault(c => c.Id == id);
 
-    /// <summary>
-    /// Gleiche Verbindung daneben öffnen: Bei nur einem Bereich wird auf „zwei nebeneinander“ umgeschaltet,
-    /// sonst kommt die Kopie in den nächsten anderen Bereich (z. B. links arbeiten, rechts Log beobachten).
-    /// </summary>
-    /// <summary>
-    /// Kopie eines Tabs: Schnellverbindungen ohne Platz im Baum bleiben „flüchtig“ und ohne Vault; ein inzwischen
-    /// gespeicherter Eintrag (evtl. in einer Bibliothek) geht durch die normale Prüfung (Ziel-Bestätigung, Vault-Login).
-    /// </summary>
-    private SessionTabViewModel DuplicateTab(SessionTabViewModel tab)
+    /// <summary>Beim Duplizieren nur ungespeicherte Schnellverbindungen direkt aus dem Tab öffnen.</summary>
+    private SessionTabViewModel? DuplicateTab(SessionTabViewModel tab)
     {
-        var transient = tab.IsTransient && tab.Connection.Parent is null;
-        return CreateTab(tab.Connection, transient ? new CredentialVault() : SessionTree.Tree.Vault, transient);
+        if (tab.IsTransient && tab.Connection.Parent is null)
+            return CreateTab(tab.Connection, new CredentialVault(), transient: true);
+        if (FindConnection(tab.Connection.Id) is not { } live)
+        {
+            StatusText = $"“{tab.Connection.Name}” is no longer in the connection tree. Cannot duplicate the session.";
+            return null;
+        }
+        if ((Core.Inheritance.SettingsResolver.Resolve(live).Protocol ?? ProtocolKind.Rdp) != tab.Protocol)
+        {
+            StatusText = $"The protocol of “{live.Name}” changed. Open the entry again.";
+            return null;
+        }
+        return CreateTab(live, SessionTree.Tree.Vault, transient: false);
     }
 
     /// <summary>
@@ -181,13 +188,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void DuplicateInSplitView(SessionTabViewModel? tab)
     {
-        if (tab is null) return;
+        if (tab is null || DuplicateTab(tab) is not { } copy) return;
         var owner = AllWorkspaces.FirstOrDefault(w => w.AllTabs.Contains(tab)) ?? Workspace;
         if (owner.Panes.Count == 1) owner.SetLayout(WorkspaceLayout.TwoColumns);
         var source = owner.Panes.FirstOrDefault(p => p.Tabs.Contains(tab)) ?? owner.ActivePane;
         var target = owner.Panes[(owner.Panes.IndexOf(source) + 1) % owner.Panes.Count];
-        owner.Open(DuplicateTab(tab), target);
-        StatusText = $"Opened again in split view: {tab.Connection.Name}";
+        owner.Open(copy, target);
+        StatusText = $"Opened again in split view: {copy.Connection.Name}";
     }
 
     private void OnTabAction(SessionTabViewModel tab, TabAction action)
@@ -206,14 +213,30 @@ public sealed partial class MainViewModel : ObservableObject
             case TabAction.Duplicate:
                 // Gleiche Verbindung noch einmal im selben Fenster öffnen (wie PuTTY „Duplicate Session“)
                 var owner = AllWorkspaces.FirstOrDefault(w => w.AllTabs.Contains(tab)) ?? Workspace;
-                owner.Open(DuplicateTab(tab));
-                StatusText = $"Opened again: {tab.Connection.Name}";
+                if (DuplicateTab(tab) is not { } copy) break;
+                owner.Open(copy);
+                StatusText = $"Opened again: {copy.Connection.Name}";
                 break;
             case TabAction.DuplicateSplit:
                 DuplicateInSplitView(tab);
                 break;
         }
     }
+
+    private IEnumerable<TerminalSessionViewModel> BroadcastTargets() =>
+        AllTabs.Where(t => t.IsMultiExecutionTarget).Select(t => t.Terminal)
+            .OfType<TerminalSessionViewModel>().Where(t => t.IsConnected);
+
+    /// <summary>Die tatsächlich verbundenen Empfänger, auch in abgelösten Fenstern.</summary>
+    public string? MultiExecRecipients(TerminalSessionViewModel? source)
+    {
+        if (!IsMultiExecutionEnabled || source is { IsConnected: true, Tab.IsMultiExecutionTarget: false }) return null;
+        var targets = BroadcastTargets().Select(t => t.ConnectedEndpoint).ToList();
+        return $"Multi-exec recipients ({targets.Count})" +
+               string.Concat(targets.Select(t => $"\n• {string.Concat(t.Where(c => !char.IsControl(c) && !SnippetPreview.Invisible(c)))}"));
+    }
+
+    private string? SnippetRecipients() => MultiExecRecipients(FocusedWorkspace.ActiveTab?.Terminal);
 
     /// <summary>
     /// Multi-Execution: Eingaben einer markierten Session gehen an alle verbundenen, markierten
@@ -226,8 +249,7 @@ public sealed partial class MainViewModel : ObservableObject
             source.Send(data);
             return;
         }
-        foreach (var terminal in AllTabs.Where(t => t.IsMultiExecutionTarget).Select(t => t.Terminal).OfType<TerminalSessionViewModel>())
-            if (terminal.IsConnected) terminal.Send(data);
+        foreach (var terminal in BroadcastTargets()) terminal.Send(data);
     }
 
     public SessionTreeViewModel SessionTree { get; } = new();
@@ -293,6 +315,7 @@ public sealed partial class MainViewModel : ObservableObject
     private SnippetsViewModel CreateSnippets()
     {
         var vm = new SnippetsViewModel(new DocumentSnippetStore(_store), (title, message) => _dialogs.Prompt(title, message), SendToTerminals);
+        vm.Recipients = SnippetRecipients;
         vm.TeamChanged += (entry, library) => _ = SaveTeamSnippetAsync(entry, library);
         ShowCachedTeamSnippets(vm);
         return vm;
@@ -308,8 +331,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         else if (IsMultiExecutionEnabled)
         {
-            foreach (var t in AllTabs.Where(t => t.IsMultiExecutionTarget).Select(t => t.Terminal).OfType<TerminalSessionViewModel>())
-                if (t.IsConnected) t.Send(text);
+            foreach (var t in BroadcastTargets()) t.Send(text);
         }
         else
         {
@@ -855,7 +877,11 @@ public sealed partial class MainViewModel : ObservableObject
             if (twin is not null && !_dialogs.Confirm("Save connection",
                     $"“{twin.Path}” already connects to {c.Hostname}:{port}.\n\nSave another entry anyway?"))
                 return;
-            SessionTree.Add(c);
+            if (BlockReadOnlyTeam(TargetIsReadOnlyTeam()) || !SessionTree.TryAddTransient(c, Persist))
+            {
+                StatusText = "Quick connection not saved. Select a writable folder and try again.";
+                return;
+            }
         }
         foreach (var other in AllTabs.Where(t => t.IsTransient && t.Connection == tab.Connection).ToList()) other.MarkSaved();
         StatusText = $"“{tab.Connection.Name}” saved";
@@ -1250,20 +1276,39 @@ public sealed partial class MainViewModel : ObservableObject
             else
             {
                 var current = SessionTree.Tree;
-                if (!current.Root.Children.Any() && current.Vault.Count == 0)
+                var selected = SessionTree.SelectedItem?.Node;
+                FolderNode? folder = null;
+                Guid[] newCredentials = [];
+                var saved = false;
+                try
                 {
-                    OfferSecurityFixes(result.Tree.Root);
-                    SessionTree.Load(result.Tree);
+                    if (!current.Root.Children.Any() && current.Vault.Count == 0)
+                    {
+                        OfferSecurityFixes(result.Tree.Root);
+                        SessionTree.Load(result.Tree);
+                    }
+                    else
+                    {
+                        newCredentials = result.Tree.Vault.Items.Where(c => current.Vault.Get(c.Id) is null).Select(c => c.Id).ToArray();
+                        folder = MergeInto(current, result.Tree, $"Import {Path.GetFileNameWithoutExtension(path)} {DateTime.Now:yyyy-MM-dd HH-mm}");
+                        OfferSecurityFixes(folder);
+                        SessionTree.Load(current);
+                    }
+                    saved = Persist();
+                    if (!saved) return false;
                 }
-                else
+                finally
                 {
-                    // HD-04: Prüfung auf den tatsächlich übernommenen Knoten (MergeInto leert result.Tree)
-                    var folder = MergeInto(current, result.Tree, $"Import {Path.GetFileNameWithoutExtension(path)} {DateTime.Now:yyyy-MM-dd HH-mm}");
-                    OfferSecurityFixes(folder);
-                    SessionTree.Load(current);
+                    // Ein fehlgeschlagener Import darf auch beim nächsten Speichern nicht mitgeschrieben werden.
+                    if (!saved)
+                    {
+                        if (folder is not null) current.Root.Remove(folder);
+                        foreach (var id in newCredentials) current.Vault.Remove(id);
+                        SessionTree.Load(current);
+                        SessionTree.SelectedItem = selected is null ? null : SessionTree.FindByNode(selected);
+                        StatusText = "Import failed. The previous connections were restored.";
+                    }
                 }
-                AppLog.Info($"Import shown: {sw.ElapsedMilliseconds} ms");
-                Persist();
                 AppLog.Info($"Import saved: {sw.ElapsedMilliseconds} ms");
             }
 

@@ -93,48 +93,34 @@ jobs:
           }
           vpk @pack
 
-      - name: Prüfsummen (SHA-256)
-        shell: pwsh
-        run: |
-          $files = Get-ChildItem releases -File | Where-Object { $_.Name -match 'Setup\.exe$|Portable\.zip$' -or $_.Name -like "*$env:VERSION*" }
-          $lines = $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
-          $lines | Set-Content -Path releases/SHA256SUMS.txt -Encoding ascii
-          Get-Content releases/SHA256SUMS.txt
+      - name: Prüfungen der Release-Dateien testen
+        run: python -B packaging/test_release_assets.py
 
-      - name: Herkunftsbescheinigung (Build Provenance)
+      - name: Windows-Entwurf mit den endgültigen Velopack-Metadaten erstellen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          vpk upload github --repoUrl "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" --token "$env:GH_TOKEN" -o releases --releaseName "HostDeck $env:VERSION" --tag "v$env:VERSION" --targetCommitish "$env:GITHUB_SHA"
+
+      - name: Entwurf prüfen und SHA-256-Prüfsummen erstellen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python packaging/release_assets.py prepare win
+
+      - name: Herkunftsbescheinigung für die geprüften Dateien
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
-          subject-path: |
-            releases/*Setup.exe
-            releases/*Portable.zip
-            releases/*-${{ env.VERSION }}-full.nupkg
-            releases/*-${{ env.VERSION }}-delta.nupkg
-            releases/RELEASES
-            releases/releases.win.json
+          subject-path: verified-release/*
 
-      - name: GitHub-Release veröffentlichen
-        run: vpk upload github --repoUrl ${{ github.server_url }}/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} -o releases --publish --releaseName "HostDeck ${{ env.VERSION }}" --tag v${{ env.VERSION }} --targetCommitish ${{ github.sha }}
-
-      - name: Prüfsummen und Hinweise an das Release anhängen
+      - name: Prüfsummen hochladen, Entwurf erneut prüfen und veröffentlichen
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "v$env:VERSION"
-          gh release upload $tag releases/SHA256SUMS.txt --clobber
-          $sums = Get-Content releases/SHA256SUMS.txt -Raw
-          $run = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          $notes = @"
-          Built entirely by the public GitHub Actions workflow from commit ${{ github.sha }}: $run
-
-          **Verify the download**
-          - SHA-256 (also in ``SHA256SUMS.txt``):
-          ``````
-          $sums
-          ``````
-          - Build provenance (proves the file was built by this repository's workflow):
-            ``gh attestation verify HostDeck-win-Setup.exe --repo ${{ github.repository }}``
-          "@
-          $notes = ($notes -split "`n" | ForEach-Object { $_ -replace '^          ', '' }) -join "`n"
-          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
-          gh release edit $tag --notes-file release-notes.md
+          gh release upload $tag verified-release/SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packaging/release_assets.py verify win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit $tag --draft=false --notes-file release-notes.md

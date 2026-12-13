@@ -18,7 +18,7 @@ public sealed class TeamBackupTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_dir, TeamBackup.FolderName, "daily")));
 
         TeamBackup.WritePolicy(TeamFile, new TeamBackupPolicy { Enabled = true, KeepDaily = 3 });
-        Assert.True(File.Exists(Path.Combine(_dir, TeamBackup.FolderName, "policy.json")));
+        Assert.True(File.Exists(Path.Combine(_dir, TeamBackup.FolderName, "confCons.xml.policy.json")));
         var read = TeamBackup.ReadPolicy(TeamFile);
         Assert.True(read.Enabled);
         Assert.Equal(3, read.KeepDaily);

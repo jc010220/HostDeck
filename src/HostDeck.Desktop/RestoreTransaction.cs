@@ -90,7 +90,7 @@ public static class RestoreTransaction
     /// <summary>Nur für Tests: simuliert einen Prozessabbruch – kein Rollback, kein Aufräumen.</summary>
     internal sealed class SimulatedProcessExit : Exception;
 
-    private sealed record Journal(string Phase, string RollbackDirectory, string[] Installed);
+    private sealed record Journal(string Phase, string RollbackDirectory, string[] Installed, string[]? Original = null);
 
     private static Dictionary<string, string> TargetFiles(string target) => new()
     {
@@ -116,7 +116,9 @@ public static class RestoreTransaction
         var rollback = Path.Combine(Path.GetDirectoryName(target)!, $"restore-rollback-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}"[..48]);
         var installed = staged.Files().Select(f => f.name).ToArray();
         var journalPath = target + JournalSuffix;
-        WriteJournal(journalPath, new Journal("prepared", rollback, installed));
+        var original = targets.Where(t => File.Exists(t.Value)).Select(t => t.Key).ToArray();
+        var prepared = new Journal("prepared", rollback, installed, original);
+        WriteJournal(journalPath, prepared);
         try
         {
             // 1) Alten Stand vollständig beiseitelegen (Move auf demselben Laufwerk – nichts wird gelöscht)
@@ -140,12 +142,12 @@ public static class RestoreTransaction
             AfterStep?.Invoke("verified");
 
             // 3) Abschluss: Journal als erledigt markieren, alten Stand verwerfen (die BeforeRestore-Sicherung bleibt)
-            WriteJournal(journalPath, new Journal("installed", rollback, installed));
+            WriteJournal(journalPath, prepared with { Phase = "installed" });
             AfterStep?.Invoke("committed");
         }
         catch (Exception ex) when (ex is not (OutOfMemoryException or SimulatedProcessExit))
         {
-            Rollback(target, new Journal("prepared", rollback, installed));
+            Rollback(target, prepared);
             File.Delete(journalPath);
             throw;
         }
@@ -161,12 +163,13 @@ public static class RestoreTransaction
     {
         target = Path.GetFullPath(target);
         var journalPath = target + JournalSuffix;
-        if (!File.Exists(journalPath)) return null;
         Journal? journal;
         try { journal = JsonSerializer.Deserialize<Journal>(File.ReadAllText(journalPath)); }
-        catch (JsonException) { journal = null; }
-        if (journal is null)
-            return "A restore journal could not be read; it was left in place for manual inspection: " + journalPath;
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        catch (JsonException ex) { throw new InvalidDataException($"Unreadable restore journal at {journalPath}", ex); }
+        if (journal is null || !IsValidJournal(target, journal))
+            throw new InvalidDataException($"Incomplete or inconsistent restore journal at {journalPath}");
         if (journal.Phase == "installed")
         {
             Cleanup(journal.RollbackDirectory);
@@ -178,6 +181,30 @@ public static class RestoreTransaction
         return "An interrupted restore was rolled back; the previous database is in place again.";
     }
 
+    // Auch syntaktisch gültiges JSON kann unvollständig sein. Vor jeder Dateioperation
+    // müssen Phase, Dateinamen und der lokale Rollback-Ordner zum Ziel passen.
+    private static bool IsValidJournal(string target, Journal journal)
+    {
+        if (journal.Phase is not ("prepared" or "installed") ||
+            journal.Installed is not ([DatabaseName, KeyName] or [DatabaseName, KeyName, WalName]) ||
+            string.IsNullOrWhiteSpace(journal.RollbackDirectory)) return false;
+
+        var folder = journal.RollbackDirectory;
+        var name = Path.GetFileName(folder);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"\Arestore-rollback-[0-9]{8}-[0-9]{6}-[0-9a-f]{15}\z")
+            || folder != Path.Combine(Path.GetDirectoryName(target)!, name)) return false;
+        var info = new DirectoryInfo(folder);
+        if (info.LinkTarget is not null || (info.Exists && info.Attributes.HasFlag(FileAttributes.ReparsePoint))) return false;
+
+        var files = TargetFiles(target);
+        if (journal.Original is not null && journal.Original.Any(n => n is null || !files.ContainsKey(n))) return false;
+        if (journal.Phase == "installed") return journal.Installed.All(n => File.Exists(files[n]));
+
+        // Vor einem Rollback müssen die bisherigen Dateien noch am Ziel oder im Sicherungsordner liegen.
+        return (journal.Original ?? [DatabaseName, KeyName]).All(n =>
+            File.Exists(files[n]) || File.Exists(Path.Combine(folder, n)));
+    }
+
     private static void Rollback(string target, Journal journal)
     {
         foreach (var (name, path) in TargetFiles(target))
@@ -185,8 +212,12 @@ public static class RestoreTransaction
             var saved = Path.Combine(journal.RollbackDirectory, name);
             if (File.Exists(saved))
             {
-                if (File.Exists(path)) File.Delete(path); // installierte Kopie
-                File.Move(saved, path);
+                File.Move(saved, path, overwrite: true);
+            }
+            else if (journal.Original?.Contains(name) == true)
+            {
+                // Die alte Datei wurde noch nicht beiseitegelegt oder bereits zurückgelegt.
+                continue;
             }
             else if (journal.Installed.Contains(name) && name is not (DatabaseName or KeyName) && File.Exists(path))
             {
@@ -205,16 +236,26 @@ public static class RestoreTransaction
 
     private static void Cleanup(string directory)
     {
-        try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+        try
+        {
+            if (!Directory.Exists(directory)) return;
+            foreach (var name in new[] { DatabaseName, KeyName, WalName, ShmName }) File.Delete(Path.Combine(directory, name));
+            Directory.Delete(directory, recursive: false);
+        }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
 
     private static void WriteJournal(string path, Journal journal)
     {
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(journal));
-        File.Move(temp, path, overwrite: true);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(journal));
+            // Nie das Journal eines früheren, noch ungeklärten Vorgangs überschreiben.
+            File.Move(temp, path, overwrite: journal.Phase == "installed");
+        }
+        finally { File.Delete(temp); }
     }
 
     private static string Hash(string path) => RestoreStaging.Hash(path);

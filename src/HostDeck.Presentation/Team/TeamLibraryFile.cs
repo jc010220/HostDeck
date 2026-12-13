@@ -76,6 +76,7 @@ public static class TeamLibraryFile
             MasterPasswordProvider = askPassword is null ? null : r => entered = askPassword(r),
         });
         var result = importer.Import(content, Path.GetFileName(path));
+        EnsureSecretsReadable(result);
         var password = entered ?? (result.File.CustomMasterPassword ? knownPassword : null);
         return new TeamSnapshot(result.Tree.Root.Children.ToList(), result.File, HashOf(bytes), password, entered is not null, result.Warnings);
     }
@@ -87,7 +88,7 @@ public static class TeamLibraryFile
     /// z. B. ergänzt mRemoteNG-Standardwerte für Felder, die eine ältere Datei noch nicht kannte).
     /// </summary>
     public static (string Hash, IReadOnlyList<TreeNode> Written) Write(string path, IEnumerable<TreeNode> children, ConfConsFileInfo format, string? password,
-        string expectedHash, Action<byte[]>? backupPrevious)
+        string expectedHash, Action<byte[]>? backupPrevious, Action? validateRestore = null)
     {
         if (ProtectionProblem(format) is { } problem) throw new TeamFileProtectionException(problem);
         var tree = new ConnectionTree();
@@ -115,16 +116,29 @@ public static class TeamLibraryFile
         var current = File.Exists(path) ? ReadShared(path) : [];
         if (HashOf(current) != expectedHash) throw new TeamFileChangedException();
 
+        if (validateRestore is not null && (backupPrevious is null || current.Length == 0))
+            throw new IOException("Restoring requires a backup of the current library.");
         if (current.Length > 0)
         {
             try { backupPrevious?.Invoke(current); }
-            catch (Exception ex) { Services.AppLog.Error("Team backup", ex); } // Sicherung darf das Speichern nicht verhindern
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                if (validateRestore is not null)
+                    throw new IOException("The current library could not be backed up.", ex);
+                Services.AppLog.Error("Team backup", ex);
+            }
         }
 
         var temp = path + ".hostdeck-tmp";
-        File.WriteAllBytes(temp, bytes);
         try
         {
+            File.WriteAllBytes(temp, bytes);
+            if (validateRestore is not null)
+            {
+                // Die Vorsicherung kann Zeit brauchen. Vor dem Ersetzen Quelle und Ziel erneut prüfen.
+                validateRestore();
+                if (HashOf(ReadShared(path)) != expectedHash) throw new TeamFileChangedException();
+            }
             File.Move(temp, path, overwrite: true); // atomar auf demselben Laufwerk/derselben Freigabe
         }
         catch
@@ -133,6 +147,12 @@ public static class TeamLibraryFile
             throw;
         }
         return (HashOf(bytes), written);
+    }
+
+    private static void EnsureSecretsReadable(ConfConsImportResult result)
+    {
+        if (result.Statistics.SecretsFailed > 0)
+            throw new ConfConsFormatException("One or more stored secrets could not be decrypted. The file was left unchanged.");
     }
 
     /// <summary>
@@ -147,6 +167,7 @@ public static class TeamLibraryFile
             MasterPassword = oldPassword,
             CredentialExtraction = CredentialExtractionMode.Disabled,
         }).Import(Encoding.UTF8.GetString(content));
+        EnsureSecretsReadable(result);
         if (ProtectionProblem(result.File) is { } problem) throw new TeamFileProtectionException(problem);
         var tree = new ConnectionTree(result.Tree.Root.Name);
         foreach (var child in result.Tree.Root.Children.ToList()) tree.Root.Add(child);

@@ -9,7 +9,7 @@ Baseline 1.2.5 (`818949f`). Work happens directly on `main` (no feature branches
 | M3 | Team sync: conflict handling, versioning, backup/restore, multi-user tests | **Done**: parallel multi-user tests and in-app version restore added; SMB share BLOCKED |
 | M4 | Policies, audit log (local, **not** tamper-proof), app lock, protocol security, security overview, distribution and update integrity | **Done**: machine policy (client-side only), security event log, security overview, release verification docs; 631 tests: 627 passed, 4 skipped (VNC server), 0 failed |
 | M5 | Optional central team service: ADR, roles, server-side enforcement (design only unless approved) | **Done (design only)**: `docs/adr/0001-central-team-service.md`, status Proposed – nothing implemented |
-| M6 | Performance, UI and integration tests, documentation, final audit, release matrix | Next |
+| M6 | Performance, UI and integration tests, documentation, final audit, release matrix | **Done**: performance tests (5,000 entries), threat model, test evidence, readiness matrix, upgrade notes; 634 tests: 630 passed, 4 skipped (VNC server), 0 failed. Interactive UI tests NOT TESTED |
 
 ## Interim report M1
 
@@ -103,3 +103,13 @@ Baseline 1.2.5 (`818949f`). Work happens directly on `main` (no feature branches
 - `docs/adr/0001-central-team-service.md`, status **Proposed**. Design only – no code, no server, no claims of role-based access control in the product.
 - Content: why file libraries cannot enforce roles; optional self-hosted service; roles (Viewer, Operator, Editor, Library admin, Auditor) evaluated by the server on every request; OIDC sign-in; three secret models (server-held with KMS, end-to-end, delegation to an existing secrets manager) with a recommendation; hash-chained server audit described as tamper-**evident**, not tamper-proof; migration including rotation of every secret that was ever in a file library; what the service would and would not protect; open questions.
 - The product today: library "read-only" remains a client setting; access control is the file share. This is stated in the security overview and the docs.
+
+## Interim report M6 and final audit
+
+- **Performance** (`tests/HostDeck.Tests/Performance/M6PerformanceTests.cs`): 5,000 synthetic entries – team file read 1.3 s, three-way merge 0.7 s, locked write 4.1 s, two-user sync 2–7 s, overview and search about 0.3 s (details in `SECURITY_TESTS.md`).
+- **Documents:** `THREAT_MODEL.md`, `SECURITY_TESTS.md`, `ENTERPRISE_READINESS.md` (release matrix), `SECURITY_MIGRATION.md`, `POLICY.md`, `RELEASE_VERIFICATION.md`, ADR 0001; `SECURITY.md` and `CHANGELOG.md` updated.
+- **Final run:** 634 tests, 630 passed, 4 skipped (VNC server not configured), 0 failed – with both local sshd instances. Windows app (Debug, `EnableWindowsTargeting`) and Linux app (Release): 0 warnings, 0 errors.
+- **Final audit:** all 20 findings closed in code: 19 VERIFIED (with the platform limits in the summary table), HD-07 FIXED without a red baseline test. No finding is OPEN.
+- **Still BLOCKED / NOT TESTED:** code signing (no certificate), interactive Windows UI, Windows DPAPI files, real logind, real TOTP/push MFA, SMB share with several PCs, VNC server, RDP against a real server.
+- **Not claimed:** role-based access control (none – file share permissions decide), tamper-proof audit (the local log is not), policy as a security boundary (client-side only).
+- **Release 1.2.6:** version bumped in `Directory.Build.props`; Windows `v1.2.6` and Linux `linux-v1.2.6` are built and published by the release workflows (owner's request).

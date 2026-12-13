@@ -459,3 +459,15 @@ tests in `tests/HostDeck.Tests/Security/M4*.cs` (29 tests). A temporary revert o
 | Security overview | Settings menu → "Security overview …" and command palette. Lists database protection, device unlock, auto-lock, lock with session, updates, update integrity, session logging, machine policy, each library (own password or mRemoteNG default key), plaintext protocols, RDP without server authentication, RDP drive sharing, VNC, recent failed unlocks. | Read-only report; changes nothing. "Read-only" libraries are described as a client setting, not access control. | VERIFIED (tests) |
 | Protocol security review | Existing: SSH host-key prompt with changed-key warning (now logged); consent before a stored password goes over Telnet/HTTP (`PlaintextConsent`); RDP certificate check after import (HD-04). New: overview flags plaintext protocols, RDP `NoAuth` and VNC. | VNC has no transport encryption; HostDeck cannot change that. | Documented |
 | Release integrity (`docs/RELEASE_VERIFICATION.md`) | Already in the workflows: SHA-256 checksum files, build provenance attestations. Now documented with verification commands. | No code-signing certificate (BLOCKED, none invented). Update packages are not signature-checked; trust rests on HTTPS and the update source. | Documented; signing BLOCKED |
+
+## Final audit (1.2.6)
+
+| Check | Result |
+|---|---|
+| Findings HD-01 … HD-20 | 19 VERIFIED, 1 FIXED (HD-07, no red baseline test); none OPEN |
+| Platform limits | HD-13 signing BLOCKED; HD-17 Windows DPAPI NOT TESTED; HD-19 real logind NOT TESTED |
+| Full test suite (both sshd instances) | 634 total, 630 passed, 4 skipped (VNC server), 0 failed |
+| Builds | Windows app (Debug, `EnableWindowsTargeting`) and Linux app (Release): 0 warnings, 0 errors |
+| Secrets in logs | Error log and security event log: none (M4 tests with synthetic secrets) |
+| Claims reviewed | No role-based access control is claimed; the local security event log is described as not tamper-proof; the machine policy is described as client-side only; code signing is described as missing |
+| Release matrix | `ENTERPRISE_READINESS.md` |

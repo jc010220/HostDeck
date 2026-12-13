@@ -30,16 +30,16 @@
   - `docs/RELEASE_VERIFICATION.md`.
   - Report in `SECURITY_ROADMAP.md`, controls table in `SECURITY_AUDIT.md`.
 - M5 complete (design only): `docs/adr/0001-central-team-service.md`, status Proposed.
+- M6 complete: performance tests, threat model, test evidence, readiness matrix, upgrade notes, final audit.
+- Version 1.2.6: `Directory.Build.props`, `CHANGELOG.md`.
 
 ## Current task
 
-- M6: tests, documentation, final audit, release matrix.
+- Release 1.2.6: tag `v1.2.6` (Windows workflow) and run the Linux workflow (`linux-v1.2.6`); check both runs.
 
 ## Open tasks
 
-- M6 per `SECURITY_ROADMAP.md`, then the 1.2.6 release.
-- Still to write: `THREAT_MODEL.md`, `ENTERPRISE_READINESS.md`, `SECURITY_MIGRATION.md`, and complete `SECURITY_TESTS.md`.
-- Final German report with release matrix.
+- Follow-ups in `ENTERPRISE_READINESS.md` (open items carried forward).
 
 ## Changed files (M4)
 
@@ -88,10 +88,9 @@
 
 ## Test results (last run)
 
-- `dotnet test --project tests/HostDeck.Tests` with both sshd instances (after M4): 631 total, 627 passed, 4 skipped (VNC server not configured), 0 failed.
+- `dotnet test --project tests/HostDeck.Tests` with both sshd instances (final, 1.2.6): 634 total, 630 passed, 4 skipped (VNC server not configured), 0 failed.
 - Windows build (Debug, `EnableWindowsTargeting`) and Linux build (Release): 0 warnings, 0 errors.
 
 ## Next concrete step
 
-- M6: `THREAT_MODEL.md`, `ENTERPRISE_READINESS.md`, `SECURITY_TESTS.md`, `SECURITY_MIGRATION.md`; performance test for large trees; final audit and release matrix.
-- Then: bump `Directory.Build.props` to 1.2.6, push, run the Windows release (tag `v1.2.6`) and the Linux workflow (`linux-v1.2.6`).
+- Watch the release runs for `v1.2.6` and `linux-v1.2.6`; then the follow-ups listed in `ENTERPRISE_READINESS.md`.

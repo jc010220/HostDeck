@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.2.6
+
+Security and stability release (security program M1–M6, see `docs/SECURITY_AUDIT.md` and `docs/ENTERPRISE_READINESS.md`).
+
+- **No data loss in edge cases:** a failed rebuild after an unreadable database keeps your data; restoring a personal
+  backup is a transaction that is rolled back after a crash; backups also cover vault-only databases and keep the
+  database and its key together.
+- **Reconnect and SFTP:** a reconnect after an entry was edited (or synced) uses the new target **with** its new
+  credentials; the SFTP sidebar always follows the active tab.
+- **Shared libraries:** conflicts found during background sync are kept and shown instead of being lost; a library
+  folder moved into another folder stays connected; DPAPI-protected mRemoteNG files are opened read-only instead of
+  being re-saved with weaker protection; changing a library password also re-encrypts snippets, backups and versions.
+- **Restore library version …** (library menu): roll a shared library back to a saved version for everyone – with the
+  file's current password and protection.
+- **SSH:** with keyboard-interactive / MFA servers the stored password only answers a password prompt; one-time codes
+  are always asked.
+- **SFTP:** uploads are written to a temporary file and renamed, so a failed upload never leaves a half-written file;
+  partial failures are reported as "Only X of Y …".
+- **Shared snippets** show the full command with line numbers and markers for invisible characters before they run.
+- **Multi-Exec paste** with a trailing line break asks first.
+- **Lock:** while HostDeck is locked no dialog can pop up or be used; Linux locks together with the desktop session and
+  before suspend (systemd-logind); Windows also locks before sleep.
+- **Updates:** with "Install updates automatically" off, HostDeck no longer checks or downloads at start.
+- **Linux RDP:** a restricted drive selection no longer shares the whole home folder.
+- **VNC:** keyboard and mouse input no longer waits for a pending screen update.
+- **Quick connect** sessions saved as a connection behave like normal entries (no duplicates, normal reconnect checks).
+- **New – Security overview** (settings menu): what protects this installation and where it is weak.
+- **New – security event log** (`logs/security-events.jsonl`): unlocks, lock, password changes, import/export,
+  restore, library changes, host-key decisions. No secrets; a local file and not tamper-proof.
+- **New – machine policy for administrators** (`policy.json`, see `docs/POLICY.md`): block protocols, enforce updates
+  and auto-lock, turn off RDP drive/clipboard/device redirection, password exports and session logging. Enforced by
+  HostDeck itself, not a security boundary.
+- Docs: threat model, test evidence, enterprise readiness with release matrix, upgrade notes, how to verify releases,
+  and a design proposal for an optional central team service.
+
 ## 1.2.5
 
 - **Ctrl+Alt works again** to get the keyboard out of an active session – now from every session type (RDP, SSH/Telnet

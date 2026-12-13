@@ -157,6 +157,21 @@ Honest status – .NET and the protocol libraries limit what is possible:
 * **Web tabs** open in the default browser; stored web credentials are not passed on Linux.
 * **Auto-lock** counts input to HostDeck only (Wayland offers no reliable system-wide idle time to XWayland apps).
 
+## Machine policy, security event log and overview (since 1.2.6)
+
+* **Machine policy** (`%ProgramData%\HostDeck\policy.json`, `/etc/hostdeck/policy.json`): administrators can block
+  protocols, force updates and auto-lock, turn off RDP redirection, password exports and session logging. It is
+  enforced by HostDeck itself – **not a security boundary**; a user who controls the machine can bypass it.
+  See [docs/POLICY.md](docs/POLICY.md).
+* **Security event log** (`logs/security-events.jsonl` next to the error log): unlock attempts, lock, password changes,
+  import/export, restore, library changes, host-key decisions, policy events. It never contains passwords, keys,
+  tokens, one-time codes, clipboard or terminal content. It is a local file and **not tamper-proof**.
+* **Security overview** (settings menu): lists what protects this installation and where it is weak.
+* There is **no role-based access control** for libraries: the file share permissions decide. A possible central
+  service is described (design only) in [docs/adr/0001-central-team-service.md](docs/adr/0001-central-team-service.md).
+* More: [threat model](docs/THREAT_MODEL.md), [test evidence](docs/SECURITY_TESTS.md),
+  [enterprise readiness](docs/ENTERPRISE_READINESS.md), [verifying releases](docs/RELEASE_VERIFICATION.md).
+
 ## Recommendations for companies
 
 1. Set a library password (select the library folder → gear menu → *Set library password*) and restrict write access on the share.

@@ -667,6 +667,85 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>
+    /// M3: Gespeicherte Version oder Sicherung der Bibliotheksdatei wiederherstellen. Die Version wird geprüft (geöffnet,
+    /// Inhalt angezeigt), dann über den normalen, gesperrten und hash-geprüften Schreibweg als neuer Stand geschrieben –
+    /// mit dem AKTUELLEN Passwort und Format der Datei (eine alte Version kann den Schutz nie zurückdrehen). Der bisherige
+    /// Stand bleibt als Version und in den lokalen Bibliothekssicherungen erhalten.
+    /// </summary>
+    [RelayCommand]
+    private async Task RestoreLibraryVersion()
+    {
+        if (LibraryForCommand("Restore library version") is not { } lib) return;
+        var name = NameOf(lib);
+        const string title = "Restore library version";
+        if (lib.ReadOnly)
+        {
+            _dialogs.ShowInfo(title, $"“{name}” is read-only here. Restore it on a workstation with write access.");
+            return;
+        }
+        if (TeamLibraryFile.Resolve(lib.Path) is not { } file || !File.Exists(file))
+        {
+            _dialogs.ShowError(title, "The library file is not reachable.");
+            return;
+        }
+        RefreshTeamPending(lib);
+        if (lib.Pending > 0)
+        {
+            _dialogs.ShowInfo(title, $"“{name}” has {lib.Pending} unsaved change(s). Save them (Ctrl+S) or discard them first, then restore.");
+            return;
+        }
+        var folder = HostDeck.Presentation.Team.TeamBackup.FolderFor(file);
+        var source = _dialogs.OpenFile($"{title} – saved versions and backups are in {folder}", "Library version (*.xml)|*.xml");
+        if (source is null) return;
+        if (SamePath(source, file)) { _dialogs.ShowInfo(title, "This is the library file itself – choose a saved version or backup."); return; }
+
+        TeamSnapshot version, current;
+        try
+        {
+            var ask = AskTeamPassword();
+            var password = PasswordOf(lib);
+            version = await Io(() => TeamLibraryFile.Read(source, password, ask));
+            current = await Io(() => TeamLibraryFile.Read(file, password, ask));
+        }
+        catch (Exception ex) when (ex is ConfConsAuthenticationException or ConfConsFormatException or IOException or UnauthorizedAccessException)
+        {
+            if (ex is not ConfConsAuthenticationException { Cancelled: true })
+                _dialogs.ShowError(title, $"The version could not be opened:\n{ex.Message}\n\nNothing was changed.");
+            return;
+        }
+        if (TeamLibraryFile.ProtectionProblem(current.Info) is { } problem) { _dialogs.ShowError(title, problem); return; }
+
+        var nodes = Flatten(version.Children).ToList();
+        var summary = $"{nodes.OfType<ConnectionNode>().Count()} connection(s) in {nodes.OfType<FolderNode>().Count()} folder(s)";
+        if (!_dialogs.Confirm(title,
+                $"Restore “{System.IO.Path.GetFileName(source)}” into “{name}”?\n\nIt contains {summary}.\n\n" +
+                "This replaces the current content of the library file for EVERYONE. The current state is kept as a saved version " +
+                "(if versions are on) and in HostDeck's local library backups. The file keeps its current password protection."))
+            return;
+
+        try
+        {
+            byte[]? previous = null;
+            await Io(() => TeamLibraryFile.Write(file, version.Children, current.Info, current.Password, current.Hash,
+                c => { previous = c; BackupTeamFile(lib, c); }));
+            await SaveTeamVersionAsync(file, previous);
+            AppLog.Info($"Library '{name}': version restored ({nodes.Count} entries).");
+        }
+        catch (TeamFileChangedException)
+        {
+            _dialogs.ShowError(title, "The library file was changed by someone else in the meantime. Nothing was restored – sync and try again.");
+            return;
+        }
+        catch (Exception ex) when (ex is TeamFileLockedException or TeamFileProtectionException or IOException or UnauthorizedAccessException)
+        {
+            _dialogs.ShowError(title, $"Restoring failed: {ex.Message}\n\nNothing was changed.");
+            return;
+        }
+        await SyncLibraryAsync(lib, write: false, interactive: true);
+        _dialogs.ShowInfo(title, $"“{name}” was restored from {System.IO.Path.GetFileName(source)}. Colleagues get it with their next sync.");
+    }
+
     /// <summary>mRemoteNG/BouncyCastle verarbeitet nur Latin-1-Zeichen (1 Byte pro Zeichen).</summary>
     internal static string? TeamPasswordProblem(string password) =>
         password.Length < 10 ? "The password must be at least 10 characters long."

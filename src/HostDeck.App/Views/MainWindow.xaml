@@ -141,6 +141,8 @@
                                       Visibility="{Binding HasTeamLibrary, Converter={StaticResource BoolToVisibility}}" />
                             <MenuItem Header="Remove library password …" Command="{Binding RemoveTeamPasswordCommand}"
                                       Visibility="{Binding HasTeamLibrary, Converter={StaticResource BoolToVisibility}}" />
+                            <MenuItem Header="Restore library version …" Command="{Binding RestoreLibraryVersionCommand}"
+                                      Visibility="{Binding HasTeamLibrary, Converter={StaticResource BoolToVisibility}}" />
                             <MenuItem Header="Disconnect library …" Command="{Binding DisconnectTeamLibraryCommand}"
                                       Visibility="{Binding HasTeamLibrary, Converter={StaticResource BoolToVisibility}}" />
                             <Separator />
@@ -230,6 +232,7 @@
                                 <MenuItem x:Name="MenuTeamDiscard" Header="Discard unsaved changes …" Command="{Binding DiscardTeamChangesCommand}" />
                                 <MenuItem x:Name="MenuTeamPassword" Header="Set library password …" Command="{Binding SetTeamPasswordCommand}" />
                                 <MenuItem x:Name="MenuTeamRemovePassword" Header="Remove library password …" Command="{Binding RemoveTeamPasswordCommand}" />
+                                <MenuItem x:Name="MenuTeamRestoreVersion" Header="Restore library version …" Command="{Binding RestoreLibraryVersionCommand}" />
                                 <MenuItem x:Name="MenuTeamDisconnect" Header="Disconnect library" Command="{Binding DisconnectTeamLibraryCommand}" />
                             </ContextMenu>
                         </TreeView.ContextMenu>

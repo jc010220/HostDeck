@@ -304,7 +304,7 @@ public partial class MainWindow : Window
         MenuPaste.IsVisible = _vm.SessionTree.CanPaste(item);
         MenuPaste.Header = (cut == 1 ? $"Paste “{_vm.SessionTree.CutItems[0].Name}”" : $"Paste {cut} entries")
                            + (item is null ? " at the top level" : item.IsFolder ? $" into “{item.Name}”" : " here");
-        MenuTeamSync.IsVisible = MenuTeamPassword.IsVisible = MenuTeamDiscard.IsVisible = MenuTeamRemovePassword.IsVisible = MenuTeamDisconnect.IsVisible = isTeamRoot;
+        MenuTeamSync.IsVisible = MenuTeamPassword.IsVisible = MenuTeamDiscard.IsVisible = MenuTeamRemovePassword.IsVisible = MenuTeamRestoreVersion.IsVisible = MenuTeamDisconnect.IsVisible = isTeamRoot;
     }
 
     private void OnTreeDoubleTapped(object? sender, TappedEventArgs e)

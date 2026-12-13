@@ -485,6 +485,7 @@ public partial class MainWindow : FluentWindow
         MenuTeamPassword.Visibility = Show(isTeamRoot);
         MenuTeamDiscard.Visibility = Show(isTeamRoot);
         MenuTeamRemovePassword.Visibility = Show(isTeamRoot);
+        MenuTeamRestoreVersion.Visibility = Show(isTeamRoot);
         MenuTeamDisconnect.Visibility = Show(isTeamRoot);
     }
 

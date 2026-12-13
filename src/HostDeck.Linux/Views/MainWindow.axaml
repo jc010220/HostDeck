@@ -72,6 +72,7 @@
                             <MenuItem Header="Discard unsaved library changes …" Command="{Binding DiscardTeamChangesCommand}" IsVisible="{Binding HasTeamLibrary}" />
                             <MenuItem Header="Set library password …" Command="{Binding SetTeamPasswordCommand}" IsVisible="{Binding HasTeamLibrary}" />
                             <MenuItem Header="Remove library password …" Command="{Binding RemoveTeamPasswordCommand}" IsVisible="{Binding HasTeamLibrary}" />
+                            <MenuItem Header="Restore library version …" Command="{Binding RestoreLibraryVersionCommand}" IsVisible="{Binding HasTeamLibrary}" />
                             <MenuItem Header="Disconnect library …" Command="{Binding DisconnectTeamLibraryCommand}" IsVisible="{Binding HasTeamLibrary}" />
                             <Separator />
                             <MenuItem Header="{Binding StoreLocation, StringFormat='Database: {0}'}" IsEnabled="False" />
@@ -167,6 +168,7 @@
                                         <MenuItem x:Name="MenuTeamDiscard" Header="Discard unsaved changes …" Command="{Binding DiscardTeamChangesCommand}" />
                                         <MenuItem x:Name="MenuTeamPassword" Header="Set library password …" Command="{Binding SetTeamPasswordCommand}" />
                                         <MenuItem x:Name="MenuTeamRemovePassword" Header="Remove library password …" Command="{Binding RemoveTeamPasswordCommand}" />
+                                        <MenuItem x:Name="MenuTeamRestoreVersion" Header="Restore library version …" Command="{Binding RestoreLibraryVersionCommand}" />
                                         <MenuItem x:Name="MenuTeamDisconnect" Header="Disconnect library" Command="{Binding DisconnectTeamLibraryCommand}" />
                                     </ContextMenu>
                                 </TreeView.ContextMenu>

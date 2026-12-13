@@ -29,14 +29,15 @@
   - Security overview (settings menu, command palette).
   - `docs/RELEASE_VERIFICATION.md`.
   - Report in `SECURITY_ROADMAP.md`, controls table in `SECURITY_AUDIT.md`.
+- M5 complete (design only): `docs/adr/0001-central-team-service.md`, status Proposed.
 
 ## Current task
 
-- M5: ADR for an optional central team service (design only).
+- M6: tests, documentation, final audit, release matrix.
 
 ## Open tasks
 
-- M5, M6 per `SECURITY_ROADMAP.md`, then the 1.2.6 release.
+- M6 per `SECURITY_ROADMAP.md`, then the 1.2.6 release.
 - Still to write: `THREAT_MODEL.md`, `ENTERPRISE_READINESS.md`, `SECURITY_MIGRATION.md`, and complete `SECURITY_TESTS.md`.
 - Final German report with release matrix.
 
@@ -92,6 +93,5 @@
 
 ## Next concrete step
 
-- M5: `docs/adr/0001-central-team-service.md` (design only, no code).
 - M6: `THREAT_MODEL.md`, `ENTERPRISE_READINESS.md`, `SECURITY_TESTS.md`, `SECURITY_MIGRATION.md`; performance test for large trees; final audit and release matrix.
 - Then: bump `Directory.Build.props` to 1.2.6, push, run the Windows release (tag `v1.2.6`) and the Linux workflow (`linux-v1.2.6`).

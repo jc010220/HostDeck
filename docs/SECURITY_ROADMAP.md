@@ -8,8 +8,8 @@ Baseline 1.2.5 (`818949f`). Work happens directly on `main` (no feature branches
 | M2 | HD-07 … HD-20: validate each against the code, regression test, fix | **Done**: 13 VERIFIED (HD-13 signing BLOCKED; HD-17 Windows and HD-19 real logind NOT TESTED), HD-07 FIXED without a red baseline test; 596 tests: 592 passed, 4 skipped (VNC server), 0 failed |
 | M3 | Team sync: conflict handling, versioning, backup/restore, multi-user tests | **Done**: parallel multi-user tests and in-app version restore added; SMB share BLOCKED |
 | M4 | Policies, audit log (local, **not** tamper-proof), app lock, protocol security, security overview, distribution and update integrity | **Done**: machine policy (client-side only), security event log, security overview, release verification docs; 631 tests: 627 passed, 4 skipped (VNC server), 0 failed |
-| M5 | Optional central team service: ADR, roles, server-side enforcement (design only unless approved) | Next |
-| M6 | Performance, UI and integration tests, documentation, final audit, release matrix | Open |
+| M5 | Optional central team service: ADR, roles, server-side enforcement (design only unless approved) | **Done (design only)**: `docs/adr/0001-central-team-service.md`, status Proposed – nothing implemented |
+| M6 | Performance, UI and integration tests, documentation, final audit, release matrix | Next |
 
 ## Interim report M1
 
@@ -97,3 +97,9 @@ Baseline 1.2.5 (`818949f`). Work happens directly on `main` (no feature branches
 - **Distribution**: the release workflows already produce SHA-256 checksum files and build provenance; `docs/RELEASE_VERIFICATION.md` explains how to verify. Code signing stays **BLOCKED** (no certificate).
 - **Tests:** 29 new (`tests/HostDeck.Tests/Security/M4*.cs`). Full run: 631 total, 627 passed, 4 skipped (VNC server not configured), 0 failed.
 - **Not tested here:** Windows settings dialog and menus (no Windows host); a real admin-owned policy file under `/etc` or `%ProgramData%` (tests use temporary files and an in-process override).
+
+## Interim report M5
+
+- `docs/adr/0001-central-team-service.md`, status **Proposed**. Design only – no code, no server, no claims of role-based access control in the product.
+- Content: why file libraries cannot enforce roles; optional self-hosted service; roles (Viewer, Operator, Editor, Library admin, Auditor) evaluated by the server on every request; OIDC sign-in; three secret models (server-held with KMS, end-to-end, delegation to an existing secrets manager) with a recommendation; hash-chained server audit described as tamper-**evident**, not tamper-proof; migration including rotation of every secret that was ever in a file library; what the service would and would not protect; open questions.
+- The product today: library "read-only" remains a client setting; access control is the file share. This is stated in the security overview and the docs.

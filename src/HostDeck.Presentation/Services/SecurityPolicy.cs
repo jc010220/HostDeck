@@ -43,10 +43,9 @@ public sealed class SecurityPolicy
     // ---- current policy --------------------------------------------------------------------------------------------
 
     private static readonly AsyncLocal<SecurityPolicy?> TestOverride = new();
-    private static SecurityPolicy _machine = None;
 
     /// <summary>Policy in effect (set once at start-up by the app).</summary>
-    public static SecurityPolicy Current => TestOverride.Value ?? _machine;
+    public static SecurityPolicy Current => TestOverride.Value ?? LoadResult.Policy;
 
     /// <summary>Result of loading the machine policy (for the security overview and the start-up warning).</summary>
     public static PolicyLoadResult LoadResult { get; private set; } = new(None, null, null);
@@ -54,10 +53,24 @@ public sealed class SecurityPolicy
     /// <summary>Load the machine policy from <see cref="DefaultPath"/> (or <paramref name="path"/>) and make it current.</summary>
     public static PolicyLoadResult LoadMachinePolicy(string? path = null)
     {
-        var result = Load(path ?? DefaultPath);
-        _machine = result.Policy;
-        LoadResult = result;
-        return result;
+        return LoadResult = LoadWithFallback(path ?? DefaultPath, LoadResult);
+    }
+
+    // Never cache machine rules in a user-writable profile. An administrator can keep a validated
+    // copy beside the policy for cold starts. Removing the primary file still disables the policy.
+    internal static PolicyLoadResult LoadWithFallback(string path, PolicyLoadResult? previous)
+    {
+        var result = Load(path);
+        if (result.Error is null) return result;
+        if (previous is not null && previous.Path == path && previous.Policy != None)
+            return result with { Policy = previous.Policy, Fallback = "The last valid policy from this session remains active." };
+
+        var backupPath = Path.ChangeExtension(path, ".last-good.json");
+        var backup = Load(backupPath);
+        if (backup.Error is not null)
+            return result with { Error = $"{result.Error} The backup policy is invalid. {backup.Error}" };
+        if (backup.Path is null) return result;
+        return result with { Policy = backup.Policy, Fallback = $"Using the administrator's backup policy at {backupPath}." };
     }
 
     /// <summary>Tests only: policy for the current async flow.</summary>
@@ -83,27 +96,33 @@ public sealed class SecurityPolicy
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, // typos must not silently drop a rule
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
+        AllowDuplicateProperties = false,
         PropertyNameCaseInsensitive = true,
         WriteIndented = true,
     };
 
     /// <summary>
-    /// Reads a policy file. Missing file ⇒ no rules. An unreadable or invalid file is reported in
-    /// <see cref="PolicyLoadResult.Error"/> (shown at start-up and in the security overview) and no rules apply –
-    /// a broken file must not lock users out of their connections.
+    /// Validate a single policy as a whole. Missing file ⇒ no policy. All other failures are reported
+    /// in <see cref="PolicyLoadResult.Error"/>. The machine policy loader handles fallback separately.
     /// </summary>
     public static PolicyLoadResult Load(string path)
     {
         try
         {
-            if (!File.Exists(path)) return new(None, null, null);
-            var policy = JsonSerializer.Deserialize<SecurityPolicy>(File.ReadAllText(path), Options) ?? new SecurityPolicy();
+            // File.Exists also returns false on access errors. Only absence of the file is optional.
+            var policy = JsonSerializer.Deserialize<SecurityPolicy>(File.ReadAllText(path), Options);
+            if (policy is null) return new(None, path, "Expected a JSON object containing policy rules.");
+            if (policy.BlockedProtocols is null) return new(None, path, "BlockedProtocols must be an array of protocol names.");
             policy.BlockedProtocols = [.. policy.BlockedProtocols.Distinct()];
             if (policy.MaxAutoLockMinutes is < 1)
                 return new(None, path, "MaxAutoLockMinutes must be at least 1.");
             return new(policy, path, null);
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new(None, null, null);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
             return new(None, path, ex.Message);
         }
@@ -167,4 +186,9 @@ public sealed class SecurityPolicy
 
 /// <param name="Path">File that was read (null = no policy file).</param>
 /// <param name="Error">Why the file could not be used (null = fine).</param>
-public sealed record PolicyLoadResult(SecurityPolicy Policy, string? Path, string? Error);
+public sealed record PolicyLoadResult(SecurityPolicy Policy, string? Path, string? Error)
+{
+    public string? Fallback { get; init; }
+    public string? Warning => Error is null ? null
+        : $"Could not use the HostDeck policy at {Path}. {Error} {Fallback ?? "No machine policy is active."}";
+}

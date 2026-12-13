@@ -28,9 +28,9 @@ public sealed class LockService : IDisposable
 
     public LockService(MainViewModel vm, Func<string, bool> verify)
     {
-        _ = StartLogindAsync();
         _vm = vm;
         _verify = verify;
+        _ = StartLogindAsync();
         _timer.Tick += (_, _) => CheckIdle();
         _timer.Start();
         InputElement.KeyDownEvent.AddClassHandler<TopLevel>((_, _) => _lastInput = DateTime.UtcNow, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -43,12 +43,18 @@ public sealed class LockService : IDisposable
     private async Task StartLogindAsync()
     {
         var monitor = await HostDeck.Desktop.LogindLockMonitor.StartAsync(HostDeck.Desktop.Log.Info);
-        if (monitor is null) return;
-        if (_disposed) { monitor.Dispose(); return; }
+        if (_disposed) { monitor?.Dispose(); return; }
+        if (monitor is null)
+        {
+            _vm.GetSessionLockSupport = static () => SessionLockSupport.Unavailable;
+            return;
+        }
         _logind = monitor;
+        _vm.GetSessionLockSupport = () => !monitor.IsAvailable ? SessionLockSupport.Unavailable
+            : monitor.SessionPath is null ? SessionLockSupport.SuspendOnly : SessionLockSupport.Available;
         monitor.LockRequested += trigger => Dispatcher.UIThread.Post(() =>
         {
-            if (!_vm.Settings.LockWithWindows) return;
+            if (_disposed || !_vm.Settings.LockWithWindows) return;
             HostDeck.Desktop.Log.Info($"Locking: {trigger}");
             Lock(trigger == HostDeck.Desktop.SessionLockTrigger.Suspending
                 ? "Locked before suspend. Enter your master password to continue – open sessions keep running as far as the network allows."
@@ -97,6 +103,7 @@ public sealed class LockService : IDisposable
     {
         _disposed = true;
         _timer.Stop();
+        _vm.GetSessionLockSupport = static () => SessionLockSupport.Unavailable;
         _logind?.Dispose();
     }
 }

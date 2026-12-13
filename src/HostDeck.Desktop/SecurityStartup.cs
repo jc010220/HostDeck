@@ -11,7 +11,7 @@ public static class SecurityStartup
 
     /// <summary>
     /// Connects the security event log, loads the machine policy and records both. Returns a warning for the user when
-    /// a policy file exists but cannot be used (then no rules apply – see <see cref="SecurityPolicy.Load"/>).
+    /// a policy file exists but cannot be used, including which fallback applies.
     /// </summary>
     public static string? Initialize(string? eventLogPath = null, string? policyPath = null)
     {
@@ -24,11 +24,11 @@ public static class SecurityStartup
         SecurityEvents.Record(SecurityEventKind.AppStarted, $"version={typeof(SecurityStartup).Assembly.GetName().Version}");
 
         var policy = SecurityPolicy.LoadMachinePolicy(policyPath);
-        if (policy.Error is { } error)
+        if (policy.Warning is { } warning)
         {
-            Log.Info($"Policy file {policy.Path} ignored: {error}");
-            SecurityEvents.Record(SecurityEventKind.PolicyInvalid, $"file={policy.Path} error={error}");
-            return $"The HostDeck policy file of this computer could not be read and is ignored – none of its rules apply:\n\n{policy.Path}\n{error}\n\nPlease tell your administrator.";
+            Log.Info(warning);
+            SecurityEvents.Record(SecurityEventKind.PolicyInvalid, $"fallback={policy.Fallback is not null} file={policy.Path} error={policy.Error}");
+            return $"{warning}\n\nPlease tell your administrator.";
         }
         if (policy.Path is not null)
         {

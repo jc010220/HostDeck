@@ -51,7 +51,7 @@ public class VncIntegrationTests
         var (host, port) = Target("HOSTDECK_TEST_VNC_AUTH");
         await using var client = new RfbClient();
         var fb = await CaptureAsync(client, host, port, Environment.GetEnvironmentVariable("HOSTDECK_TEST_VNC_PASSWORD"));
-        Assert.Equal("VNC-Passwort", client.SecurityType);
+        Assert.Equal("VNC password", client.SecurityType);
         Assert.Equal((800, 600), (client.Width, client.Height));
         var center = (300 * client.Width + 400) * 4;
         Assert.Equal(new byte[] { 0x99, 0x66, 0x33, 0xFF }, fb[center..(center + 4)]); // BGRA von #336699
@@ -79,7 +79,7 @@ public class VncIntegrationTests
         {
             await using var client = new RfbClient { PreferredEncodings = [encoding, 0] };
             var fb = await CaptureAsync(client, host, port, null);
-            Assert.Equal("Keine", client.SecurityType);
+            Assert.Equal("None", client.SecurityType);
             var firstDiff = Enumerable.Range(0, fb.Length).FirstOrDefault(i => fb[i] != reference[i], -1);
             Assert.True(firstDiff < 0, $"Kodierung {encoding}: Abweichung bei Byte {firstDiff} (Pixel {firstDiff / 4 % client.Width},{firstDiff / 4 / client.Width})");
         }

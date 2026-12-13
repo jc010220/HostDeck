@@ -6,6 +6,7 @@ using HostDeck.Presentation.Services;
 namespace HostDeck.Presentation.ViewModels;
 
 public enum SecurityCheckStatus { Ok, Info, Warning }
+public enum SessionLockSupport { Checking, Available, SuspendOnly, Unavailable }
 
 /// <summary>One line of the security overview.</summary>
 public sealed record SecurityCheck(string Area, SecurityCheckStatus Status, string Detail);
@@ -15,6 +16,10 @@ public sealed partial class MainViewModel
 {
     /// <summary>Security event log (set by the app) – the overview shows recent failed unlocks from it.</summary>
     public SecurityEventLog? SecurityEventLog { get; set; }
+
+    /// <summary>Runtime status queried when the overview opens, including loss of the Linux system bus.</summary>
+    public Func<SessionLockSupport> GetSessionLockSupport { get; set; } = static () =>
+        OperatingSystem.IsWindows() ? SessionLockSupport.Available : SessionLockSupport.Checking;
 
     /// <summary>Plaintext protocols: credentials and session content travel unencrypted.</summary>
     internal static readonly ProtocolKind[] PlaintextProtocols = [ProtocolKind.Telnet, ProtocolKind.Rlogin, ProtocolKind.Raw, ProtocolKind.Http];
@@ -34,9 +39,18 @@ public sealed partial class MainViewModel
         checks.Add(Settings.AutoLockMinutes > 0
             ? new("Auto-lock", SecurityCheckStatus.Ok, $"After {Settings.AutoLockMinutes} minute(s) without input.")
             : new("Auto-lock", SecurityCheckStatus.Warning, "Off – an unattended HostDeck stays open. Turn it on in Settings → Behavior."));
-        checks.Add(Settings.LockWithWindows
-            ? new("Lock with the computer", SecurityCheckStatus.Ok, "HostDeck locks when the session is locked or the computer sleeps.")
-            : new("Lock with the computer", SecurityCheckStatus.Info, "Off – locking the computer does not lock HostDeck."));
+        const string lockArea = "Lock with the computer";
+        checks.Add(!Settings.LockWithWindows
+            ? new SecurityCheck(lockArea, SecurityCheckStatus.Info, "Off – locking the computer does not lock HostDeck.")
+            : GetSessionLockSupport() switch
+            {
+                SessionLockSupport.Available => new(lockArea, SecurityCheckStatus.Ok, "Monitoring session lock and suspend events."),
+                SessionLockSupport.SuspendOnly => new(lockArea, SecurityCheckStatus.Warning,
+                    "Only suspend is monitored. HostDeck could not identify the desktop session. Use manual lock or auto-lock."),
+                SessionLockSupport.Checking => new(lockArea, SecurityCheckStatus.Info, "Checking system support. Open this overview again to verify."),
+                _ => new(lockArea, SecurityCheckStatus.Warning,
+                    "Enabled, but session monitoring is unavailable. Check logind and D-Bus, then restart HostDeck. Use manual lock or auto-lock."),
+            });
 
         checks.Add(Settings.AutoUpdate && !string.IsNullOrWhiteSpace(Settings.UpdateSource)
             ? new("Updates", SecurityCheckStatus.Ok, "Installed automatically from " + Settings.UpdateSource + ".")
@@ -55,8 +69,9 @@ public sealed partial class MainViewModel
         // Machine policy
         var load = SecurityPolicy.LoadResult;
         var policy = SecurityPolicy.Current;
-        if (load.Error is { } error)
-            checks.Add(new("Machine policy", SecurityCheckStatus.Warning, $"{load.Path} could not be used and is ignored: {error}"));
+        if (load.Warning is { } warning)
+            checks.Add(new("Machine policy", SecurityCheckStatus.Warning,
+                policy.IsEmpty ? warning : warning + " " + string.Join(". ", policy.Describe()) + "."));
         else if (load.Path is null && policy.IsEmpty)
             checks.Add(new("Machine policy", SecurityCheckStatus.Info, $"None ({SecurityPolicy.DefaultPath} does not exist)."));
         else

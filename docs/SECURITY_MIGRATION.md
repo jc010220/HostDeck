@@ -16,7 +16,7 @@ and 1.2.6 opens everything 1.2.5 wrote. The changes below alter behaviour that u
 | SFTP upload writes `.<name>.hostdeck-part` first, then renames | The remote folder needs rename permission. Partial failures are reported as "Only X of Y …". | HD-20 |
 | Multi-Exec paste with a trailing line break asks for confirmation | One more confirmation in Multi-Exec mode. | HD-08 |
 | Linux: "Lock when the desktop session is locked or the computer suspends" now works through systemd-logind | HostDeck locks with the desktop. | HD-19 |
-| Linux: a restricted RDP drive selection no longer shares the whole home folder | Only the selected folders appear in the remote session. | HD-06 |
+| Linux: a restricted RDP drive selection no longer shares the whole home folder | Windows drive letters are skipped. With local or all drives, Linux asks before sharing the home directory for that session. | HD-06 |
 | Library folders that were moved into another folder go back to the top level | One-time move at start; nothing is disconnected. | HD-10 |
 | New: "Restore library version …" | Library menu and tree context menu. | M3 |
 | New: security event log | `logs/security-events.jsonl` in the state folder (Windows `%LOCALAPPDATA%\HostDeck`, Linux `~/.local/state/HostDeck`), max. about 2 MB. Not tamper-proof. | M4 |
@@ -30,7 +30,7 @@ and 1.2.6 opens everything 1.2.5 wrote. The changes below alter behaviour that u
    (auto-lock, update source, libraries without an own password, plaintext protocols, RDP without server
    authentication).
 3. If you want enforced defaults, deploy `policy.json` (example in `POLICY.md`) and protect it with file permissions.
-   Check the overview afterwards – an invalid file is ignored as a whole.
+   Check the overview afterwards for validation warnings and confirm which rules are active.
 4. Libraries without an own password: set one ("Set library file password …"). Then treat every password that was
    in the file as exposed to everyone who could read the share, and rotate it on the target systems.
 5. When someone leaves a team: change the library password (HostDeck re-encrypts library, snippets and backups)

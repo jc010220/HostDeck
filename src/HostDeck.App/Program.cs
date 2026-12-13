@@ -10,7 +10,7 @@ public static class Program
     {
         // Velopack: Installations-/Update-/Deinstallations-Hooks (beendet den Prozess in diesen Fällen selbst).
         // Ohne Installation (portable Start, Entwicklung) ist das ein No-op.
-        VelopackApp.Build().Run();
+        VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
 
         // Fehler in eingebetteten WinForms-/ActiveX-Controls (RDP) nicht am WPF-Handler vorbei den Prozess beenden lassen
         System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);

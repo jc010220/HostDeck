@@ -452,6 +452,7 @@ public sealed partial class MainViewModel
             Persist();
             UpdateTeamStatus(target, $"connected ({Flatten(snapshot.Children).OfType<ConnectionNode>().Count()} connections)");
             StatusText = $"Library “{container.Name}” set up";
+            SecurityEvents.Record(SecurityEventKind.LibraryConnected, $"library={container.Name} readOnly={readOnly}");
             WarnIfTeamFileUnprotected(snapshot);
             StartTeamPolling();
             await SyncTeamSnippetsAsync(target);
@@ -496,6 +497,7 @@ public sealed partial class MainViewModel
                 $"The folder “{name}” will be removed from your tree. The file itself is not changed – you can connect it again at any time." + pending))
             return false;
         if (ContainerOf(lib) is { } container) SessionTree.Tree.Root.Remove(container);
+        SecurityEvents.Record(SecurityEventKind.LibraryDisconnected, $"library={name}");
         ForgetLibrary(lib);
         SessionTree.Load(SessionTree.Tree);
         Persist();
@@ -604,6 +606,7 @@ public sealed partial class MainViewModel
             var old = string.IsNullOrEmpty(oldPassword) ? null : oldPassword;
             var snippets = await ReencryptTeamSnippetsAsync(lib, old, first);
             var backups = await ReencryptTeamBackupsAsync(lib, old, first);
+            SecurityEvents.Record(SecurityEventKind.TeamPasswordChanged, $"library={name}");
             _dialogs.ShowInfo("Library file password",
                 $"“{name}” is now protected with the new password.\n\n• Library file: re-encrypted\n• {snippets}\n• {backups}\n\n" +
                 "Colleagues will be asked for it the next time they open or sync the file.");
@@ -660,6 +663,7 @@ public sealed partial class MainViewModel
 
         if (await SyncLibraryAsync(lib, write: true, interactive: true, newPassword: ""))
         {
+            SecurityEvents.Record(SecurityEventKind.TeamPasswordRemoved, $"library={name}");
             var snippets = await ReencryptTeamSnippetsAsync(lib, oldPassword, "");
             // Sicherungen/Versionen behalten ihren (stärkeren) Schutz – nie nachträglich abschwächen
             _dialogs.ShowInfo("Library file password", $"The password of “{name}” has been removed.\n\n• {snippets}\n" +
@@ -743,6 +747,7 @@ public sealed partial class MainViewModel
             return;
         }
         await SyncLibraryAsync(lib, write: false, interactive: true);
+        SecurityEvents.Record(SecurityEventKind.LibraryVersionRestored, $"library={name} source={System.IO.Path.GetFileName(source)}");
         _dialogs.ShowInfo(title, $"“{name}” was restored from {System.IO.Path.GetFileName(source)}. Colleagues get it with their next sync.");
     }
 

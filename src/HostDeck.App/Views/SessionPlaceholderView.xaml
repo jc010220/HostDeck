@@ -46,7 +46,7 @@
                 </Grid>
 
                 <TextBlock Margin="0,20,0,0" TextWrapping="Wrap" MaxWidth="420" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                           Text="This protocol is not supported yet." />
+                           Text="{Binding PlaceholderMessage}" />
             </StackPanel>
         </Border>
     </ScrollViewer>

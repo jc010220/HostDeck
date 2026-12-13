@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject
         _theme = theme;
         _store = store;
         Settings = settingsStore.Load();
+        SecurityPolicy.Current.Apply(Settings); // M4: administrator's machine policy wins over the user's settings
         // Altlast: früher konnte „user:passwort@host“ im Klartext-Verlauf landen ⇒ beim Start entfernen
         if (Settings.QuickConnectHistory.RemoveAll(QuickConnectParser.LooksLikeInlinePassword) > 0) SaveSettings();
         _currentTheme = Settings.Theme;
@@ -91,6 +92,14 @@ public sealed partial class MainViewModel : ObservableObject
             StatusText = $"Session ended: {t.Connection.Name}";
         };
         if (!transient) RememberRecent(connection.Id);
+        if (tab.PolicyBlock is { } blocked)
+        {
+            // M4: no engine ⇒ the tab only shows the reason; nothing connects
+            tab.State = SessionState.Failed;
+            StatusText = blocked;
+            SecurityEvents.Record(SecurityEventKind.PolicyBlocked, $"protocol={tab.Protocol}");
+            return tab;
+        }
         if (tab.Protocol is ProtocolKind.Ssh2 or ProtocolKind.Ssh1 or ProtocolKind.Telnet or ProtocolKind.Raw or ProtocolKind.Serial)
         {
             tab.Terminal = new TerminalSessionViewModel(tab, _store, _dialogs, Settings, RouteTerminalInput);
@@ -380,6 +389,7 @@ public sealed partial class MainViewModel : ObservableObject
         yield return ("New personal folder (top level, only for me)", "personal folder ordner privat mine eigene", () => NewPersonalFolderCommand.Execute(null));
         yield return ("Manage credentials (vault)", "vault credentials passwort", () => ManageVaultCommand.Execute(null));
         yield return ("Change master password", "password security sicherheit", () => ChangeMasterPasswordCommand.Execute(null));
+        yield return ("Security overview", "security overview sicherheit übersicht audit policy richtlinie", () => ShowSecurityOverviewCommand.Execute(null));
         if (FocusedWorkspace.ActiveTab is { IsConnecting: true } connecting)
             yield return ($"Cancel connecting: {connecting.Title}", "abbrechen cancel stop verbindung", connecting.CancelConnect);
         yield return ("Close all tabs", "close all tabs", CloseAllTabs);
@@ -654,9 +664,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _store.ChangeMasterPassword(input.Current, input.New);
             StatusText = "Master password changed";
+            SecurityEvents.Record(SecurityEventKind.MasterPasswordChanged);
         }
         catch (UnauthorizedAccessException)
         {
+            SecurityEvents.Record(SecurityEventKind.UnlockFailed, "context=change-master-password");
             _dialogs.ShowError("Master password", "The current master password is wrong.");
         }
         catch (ArgumentException ex)
@@ -672,6 +684,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _store.SetDeviceUnlock(value);
             StatusText = value ? "Unlock without password enabled on this PC" : "Unlock without password disabled";
+            SecurityEvents.Record(SecurityEventKind.DeviceUnlockChanged, value ? "enabled" : "disabled");
         }
         catch (Exception ex) when (ex is PlatformNotSupportedException or IOException or System.Security.Cryptography.CryptographicException)
         {
@@ -1058,6 +1071,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_dialogs.EditSettings(editor)) return;
         var themeChanged = editor.ThemeChanged;
         editor.Apply();
+        SecurityPolicy.Current.Apply(Settings);
         if (editor.UpdateToken.Trim() is { Length: > 0 } token)
         {
             _store.WriteDocument(SettingsViewModel.UpdateTokenDocument, token); // verschlüsselt in der Datenbank
@@ -1255,6 +1269,8 @@ public sealed partial class MainViewModel : ObservableObject
 
             Settings.LastImportPath = path;
             SaveSettings();
+            SecurityEvents.Record(SecurityEventKind.Import,
+                $"file={Path.GetFileName(path)} connections={result.Statistics.Connections} folders={result.Statistics.Folders} warnings={result.Warnings.Count}");
             StatusText = $"{result.Statistics.Connections} connections in {result.Statistics.Folders} folders imported"
                          + (result.Warnings.Count > 0 ? $" – {result.Warnings.Count} warning(s)" : "");
             if (result.Warnings.Count > 0)
@@ -1332,6 +1348,15 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ExportMRemoteNG()
     {
+        if (SecurityPolicy.Current.DisablePasswordExport)
+        {
+            // M4: the machine policy allows exports only without passwords
+            if (!_dialogs.Confirm("Export as mRemoteNG file",
+                    "Your administrator's HostDeck policy does not allow exporting passwords.\n\nExport the connections WITHOUT any passwords?"))
+                return;
+            ExportMRemoteNGTo("");
+            return;
+        }
         // Ohne eigenes Passwort wären exportierte Passwörter mit dem öffentlich bekannten mRemoteNG-Schlüssel lesbar
         var exportPassword = _dialogs.Prompt("Export as mRemoteNG file",
             "To include stored passwords (also from the vault), enter a password that protects the exported file – " +
@@ -1347,6 +1372,11 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
         }
+        ExportMRemoteNGTo(exportPassword);
+    }
+
+    private void ExportMRemoteNGTo(string exportPassword)
+    {
         var path = _dialogs.SaveFile("Export as mRemoteNG file", "mRemoteNG connection file (*.xml)|*.xml", "Connections.xml");
         if (path is null) return;
         try
@@ -1360,6 +1390,7 @@ public sealed partial class MainViewModel : ObservableObject
                 KdfIterations = withSecrets ? 10_000 : Import.MRemoteNG.Crypto.ConfConsDefaults.DefaultKdfIterations,
             }).ExportFile(SessionTree.Tree, path);
             StatusText = withSecrets ? $"Exported with password-protected credentials: {path}" : $"Exported without passwords: {path}";
+            SecurityEvents.Record(SecurityEventKind.Export, withSecrets ? "format=mRemoteNG passwords=protected" : "format=mRemoteNG passwords=none");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

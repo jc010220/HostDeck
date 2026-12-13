@@ -18,6 +18,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         HasUpdateToken = hasUpdateToken;
         _settings = settings;
+        Policy = SecurityPolicy.Current;
+        AutoLockOptions = LockOptionsFor(Policy.MaxAutoLockMinutes);
+        var rules = Policy.Describe();
+        PolicyNotice = rules.Count == 0 ? "" :
+            "Some settings are set by your administrator's HostDeck policy (" + string.Join("; ", rules) + ").";
         _theme = settings.Theme;
         _defaultProtocol = settings.QuickConnectDefaultProtocol;
         _credentialExtraction = settings.CredentialExtraction;
@@ -123,8 +128,27 @@ public sealed partial class SettingsViewModel : ObservableObject
         public override string ToString() => Label;
     }
 
-    public IReadOnlyList<LockOption> AutoLockOptions { get; } =
+    private static readonly LockOption[] AllLockOptions =
         [new(0, "Off"), new(5, "after 5 minutes"), new(10, "after 10 minutes"), new(15, "after 15 minutes"), new(30, "after 30 minutes"), new(60, "after 1 hour")];
+
+    /// <summary>With a policy maximum only “on, at most N minutes” can be chosen.</summary>
+    internal static IReadOnlyList<LockOption> LockOptionsFor(int? maxMinutes)
+    {
+        if (maxMinutes is not { } max) return AllLockOptions;
+        var allowed = AllLockOptions.Where(o => o.Minutes > 0 && o.Minutes <= max).ToList();
+        if (!allowed.Any(o => o.Minutes == max)) allowed.Add(new(max, $"after {max} minute(s)"));
+        return [.. allowed.OrderBy(o => o.Minutes)];
+    }
+
+    public IReadOnlyList<LockOption> AutoLockOptions { get; }
+
+    // ---- Machine policy (M4, client-side only) ----
+    public SecurityPolicy Policy { get; }
+    public string PolicyNotice { get; }
+    public bool HasPolicyNotice => PolicyNotice.Length > 0;
+    public bool CanChangeAutoUpdate => Policy.AutoUpdate is null;
+    public bool CanChangeLockWithSession => Policy.LockWithSession is null;
+    public bool CanChangeSessionLogging => !Policy.DisableSessionLogging;
 
     [ObservableProperty] private LockOption _autoLock;
     [ObservableProperty] private bool _lockWithWindows;
@@ -281,6 +305,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _settings.AutoBackup = AutoBackup;
         _settings.AutoLockMinutes = AutoLock.Minutes;
         _settings.LockWithWindows = LockWithWindows;
+        Policy.Apply(_settings); // the dialog cannot loosen the policy
         _settings.BackupFolder = string.IsNullOrWhiteSpace(BackupFolder) ? null : BackupFolder.Trim();
         _settings.BackupKeepDaily = KeepDaily;
         _settings.BackupKeepWeekly = KeepWeekly;

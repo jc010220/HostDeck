@@ -4,9 +4,9 @@
 
 ## Repository state
 
-- Branch: `main` (local only – **not pushed**, no release; work happens directly on `main`, no feature branches). Baseline `818949f` (1.2.5).
+- Branch: `main`, pushed to `origin/main` after each step (owner's approval). No feature branches. Baseline `818949f` (1.2.5).
 - Commits: `git log --oneline 818949f..main`. There is one commit per finding group.
-- Push or release only after the owner explicitly approves.
+- The owner asked for version 1.2.6 (Windows `v1.2.6`, Linux `linux-v1.2.6`) once M4–M6 are done.
 
 ## Done
 
@@ -23,16 +23,28 @@
   - Multi-user tests with parallel writers.
   - In-app library version restore.
   - Report in `SECURITY_ROADMAP.md`.
+- M4 complete:
+  - Machine policy (`docs/POLICY.md`), client-side only.
+  - Local security event log (not tamper-proof).
+  - Security overview (settings menu, command palette).
+  - `docs/RELEASE_VERIFICATION.md`.
+  - Report in `SECURITY_ROADMAP.md`, controls table in `SECURITY_AUDIT.md`.
 
 ## Current task
 
-- M4: policies, local audit log (not tamper-proof), app lock / protocol security, security overview, distribution and update integrity.
+- M5: ADR for an optional central team service (design only).
 
 ## Open tasks
 
-- M3 … M6 per `SECURITY_ROADMAP.md`.
+- M5, M6 per `SECURITY_ROADMAP.md`, then the 1.2.6 release.
 - Still to write: `THREAT_MODEL.md`, `ENTERPRISE_READINESS.md`, `SECURITY_MIGRATION.md`, and complete `SECURITY_TESTS.md`.
 - Final German report with release matrix.
+
+## Changed files (M4)
+
+- New: `Presentation/Services/{SecurityPolicy,SecurityEvents}.cs`, `Presentation/ViewModels/MainViewModel.Security.cs`, `Desktop/SecurityStartup.cs`, `docs/{POLICY,RELEASE_VERIFICATION}.md`.
+- Changed: `MainViewModel{,.Team}.cs`, `WorkspaceViewModel.cs` (policy block, RDP restriction), `SettingsViewModel.cs`, `TerminalSessionViewModel.cs` (host-key events); Windows `App.xaml.cs`, `Services/LockService.cs`, `Views/{SettingsWindow,MainWindow,SessionPlaceholderView}.xaml`; Linux `Program.cs`, `App.cs`, `Services/{LockService,BackupRestore}.cs`, `Views/{SettingsWindow,MainWindow}.axaml`, `Views/SessionView.cs`.
+- Tests: `tests/HostDeck.Tests/Security/M4PolicyTests.cs`, `M4SecurityEventTests.cs`.
 
 ## Changed files (M2)
 
@@ -75,13 +87,11 @@
 
 ## Test results (last run)
 
-- `dotnet test --project tests/HostDeck.Tests` with both sshd instances: 596 total, 592 passed, 4 skipped (VNC server not configured), 0 failed.
+- `dotnet test --project tests/HostDeck.Tests` with both sshd instances (after M4): 631 total, 627 passed, 4 skipped (VNC server not configured), 0 failed.
 - Windows build (Debug, `EnableWindowsTargeting`) and Linux build (Release): 0 warnings, 0 errors.
 
 ## Next concrete step
 
-- M4: machine policy file (client-side enforcement only – say so).
-- M4: local security event log (JSON lines, no secrets, **not** tamper-proof).
-- M4: security overview report.
-- M4: SHA-256 checksums for release assets.
-- After M4–M6: version 1.2.6 release – Windows `v1.2.6` + Linux `linux-v1.2.6` (the owner asked for it).
+- M5: `docs/adr/0001-central-team-service.md` (design only, no code).
+- M6: `THREAT_MODEL.md`, `ENTERPRISE_READINESS.md`, `SECURITY_TESTS.md`, `SECURITY_MIGRATION.md`; performance test for large trees; final audit and release matrix.
+- Then: bump `Directory.Build.props` to 1.2.6, push, run the Windows release (tag `v1.2.6`) and the Linux workflow (`linux-v1.2.6`).

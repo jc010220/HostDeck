@@ -91,6 +91,7 @@ public sealed class BackupRestore(MainViewModel vm, StoreAdapter store, BackupSe
             storeClosed();
             RestoreTransaction.Commit(stagedCopy, target); // HD-16: bei Fehler liegt der alte Stand wieder an seinem Platz
             Log.Info($"Restore: {Path.GetFileName(backupFile)} restored");
+            HostDeck.Presentation.Services.SecurityEvents.Record(HostDeck.Presentation.Services.SecurityEventKind.BackupRestored, $"file={Path.GetFileName(backupFile)}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {

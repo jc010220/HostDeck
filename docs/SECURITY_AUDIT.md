@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Baseline | Version 1.2.5, commit `818949f6c110b9ff98aa2321c3bfc6c47a6d2255` |
-| Branch | `main` (local, **not pushed**) |
+| Branch | `main` (pushed to `origin/main` after each step, with the owner's approval) |
 | Scope | Windows app (WPF), Linux app (Avalonia), Core/Storage/Import/Protocols/Presentation |
 | Test basis | Automated tests (xunit v3) on Linux; synthetic data only. Windows UI paths were **not** run interactively (no Windows host available). |
 
@@ -445,3 +445,17 @@ the fix, the old code path was exercised through a compatible subset of the test
 - **Residual risk:**
   - The fallback rename without `posix-rename` is not atomic: the old target is deleted first.
   - Folder transfer is still not supported (now reported).
+
+## M4 – new controls (not findings)
+
+These are additions, not fixes of reported defects, so they carry no HD number and no baseline proof. Each is covered by
+tests in `tests/HostDeck.Tests/Security/M4*.cs` (29 tests). A temporary revert of the enforcement in
+`SessionTabViewModel` (protocol block, RDP restriction on reconnect) made the corresponding tests fail.
+
+| Control | What it does | Limits (stated honestly) | Status |
+|---|---|---|---|
+| Machine policy (`docs/POLICY.md`) | Admin file `%ProgramData%\HostDeck\policy.json` / `/etc/hostdeck/policy.json`: block protocols, force updates, maximum auto-lock, lock with the session, strip RDP drive/clipboard/printer/port redirection, password-free export only, no session logging. Enforced at start, in the settings dialog, when a tab is created and on every reconnect. | **Client-side only, not a security boundary.** A user who can change the file or the program can bypass it. An invalid file is ignored as a whole (fail-open, with a visible warning) so that it cannot lock users out. Windows UI controls bound but not run interactively. | VERIFIED (tests); Windows UI NOT TESTED |
+| Local security event log | JSON lines in the state directory (`logs/security-events.jsonl`, 1 MB rotation, one previous file). Records start, unlock ok/failed, lock, master password change, device unlock, import, export, backup restore, library connect/disconnect/restore, team password change/removal, host key accepted/changed/rejected, policy loaded/invalid/blocked. | **Not tamper-proof** – a plain file the user can edit or delete. Never contains passwords, keys, tokens, one-time codes, clipboard or terminal content, or snippet parameters (tested with synthetic secrets). Control characters are stripped, details capped at 300 characters. | VERIFIED (tests) |
+| Security overview | Settings menu → "Security overview …" and command palette. Lists database protection, device unlock, auto-lock, lock with session, updates, update integrity, session logging, machine policy, each library (own password or mRemoteNG default key), plaintext protocols, RDP without server authentication, RDP drive sharing, VNC, recent failed unlocks. | Read-only report; changes nothing. "Read-only" libraries are described as a client setting, not access control. | VERIFIED (tests) |
+| Protocol security review | Existing: SSH host-key prompt with changed-key warning (now logged); consent before a stored password goes over Telnet/HTTP (`PlaintextConsent`); RDP certificate check after import (HD-04). New: overview flags plaintext protocols, RDP `NoAuth` and VNC. | VNC has no transport encryption; HostDeck cannot change that. | Documented |
+| Release integrity (`docs/RELEASE_VERIFICATION.md`) | Already in the workflows: SHA-256 checksum files, build provenance attestations. Now documented with verification commands. | No code-signing certificate (BLOCKED, none invented). Update packages are not signature-checked; trust rests on HTTPS and the update source. | Documented; signing BLOCKED |

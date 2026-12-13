@@ -53,6 +53,7 @@ public sealed class SessionView : ContentControl, IDisposable
         panel.Children.Add(new TextBlock { Text = _tab.Title, FontSize = 20, FontWeight = Avalonia.Media.FontWeight.SemiBold });
         panel.Children.Add(new TextBlock { Text = _tab.Connection.Path, Opacity = 0.7 });
         panel.Children.Add(new TextBlock { Text = $"{_tab.Protocol.DisplayName()} → {_tab.Endpoint}", Opacity = 0.7 });
+        panel.Children.Add(new TextBlock { Text = _tab.PlaceholderMessage, Opacity = 0.7, Margin = new Avalonia.Thickness(0, 12, 0, 0), TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460 });
         return panel;
     }
 

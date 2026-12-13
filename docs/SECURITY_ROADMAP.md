@@ -1,14 +1,14 @@
 # HostDeck – Security Roadmap
 
-Baseline 1.2.5 (`818949f`). Work happens directly on the local `main` branch (no feature branches). Nothing is pushed or released without the owner's explicit approval.
+Baseline 1.2.5 (`818949f`). Work happens directly on `main` (no feature branches) and is pushed to `origin/main` after each step, as approved by the owner. The 1.2.6 release follows M6 (owner's request).
 
 | Milestone | Content | Status |
 |---|---|---|
 | M1 | HD-01 … HD-06, regression tests, full build (Windows + Linux) and full test suite | **Done** – all six VERIFIED; 523 tests: 519 passed, 4 skipped (VNC server/Linux pty, as before), 0 failed |
 | M2 | HD-07 … HD-20: validate each against the code, regression test, fix | **Done**: 13 VERIFIED (HD-13 signing BLOCKED; HD-17 Windows and HD-19 real logind NOT TESTED), HD-07 FIXED without a red baseline test; 596 tests: 592 passed, 4 skipped (VNC server), 0 failed |
 | M3 | Team sync: conflict handling, versioning, backup/restore, multi-user tests | **Done**: parallel multi-user tests and in-app version restore added; SMB share BLOCKED |
-| M4 | Policies, audit log (local, **not** tamper-proof), app lock, protocol security, security overview, distribution and update integrity | Next |
-| M5 | Optional central team service: ADR, roles, server-side enforcement (design only unless approved) | Open |
+| M4 | Policies, audit log (local, **not** tamper-proof), app lock, protocol security, security overview, distribution and update integrity | **Done**: machine policy (client-side only), security event log, security overview, release verification docs; 631 tests: 627 passed, 4 skipped (VNC server), 0 failed |
+| M5 | Optional central team service: ADR, roles, server-side enforcement (design only unless approved) | Next |
 | M6 | Performance, UI and integration tests, documentation, final audit, release matrix | Open |
 
 ## Interim report M1
@@ -82,3 +82,18 @@ Baseline 1.2.5 (`818949f`). Work happens directly on the local `main` branch (no
 - **Known limits (documented, unchanged):**
   - Conflicts are detected per entry, not per field.
   - The 2-minute stale-lock rule assumes that a write takes far less than 2 minutes.
+
+## Interim report M4
+
+- **Machine policy** (`docs/POLICY.md`, `Presentation/Services/SecurityPolicy.cs`):
+  - Rules: blocked protocols, forced auto-update, maximum auto-lock, lock with the session, RDP drive / clipboard / device redirection off, password-free export only, no session logging.
+  - Enforced at start, in the settings dialog (controls locked, values re-applied), when a tab is opened and on every reconnect.
+  - **Client-side only.** Documented as not a security boundary. An invalid file is ignored as a whole and reported (start-up warning, log, overview).
+- **Security event log** (`Presentation/Services/SecurityEvents.cs`, wired in `Desktop/SecurityStartup.cs`):
+  - Local JSON lines, 1 MB rotation. **Not tamper-proof** – stated in the code, the overview and the docs.
+  - Tests feed synthetic passwords through password change and export and check that none reaches the log.
+- **Security overview**: settings menu "Security overview …" in both apps and the command palette.
+- **Protocol security**: existing safeguards reviewed (host keys, plaintext consent, RDP certificate check); host-key decisions are now logged; the overview flags plaintext protocols, RDP without server authentication and VNC.
+- **Distribution**: the release workflows already produce SHA-256 checksum files and build provenance; `docs/RELEASE_VERIFICATION.md` explains how to verify. Code signing stays **BLOCKED** (no certificate).
+- **Tests:** 29 new (`tests/HostDeck.Tests/Security/M4*.cs`). Full run: 631 total, 627 passed, 4 skipped (VNC server not configured), 0 failed.
+- **Not tested here:** Windows settings dialog and menus (no Windows host); a real admin-owned policy file under `/etc` or `%ProgramData%` (tests use temporary files and an in-process override).

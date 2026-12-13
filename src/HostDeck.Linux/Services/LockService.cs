@@ -69,6 +69,7 @@ public sealed class LockService : IDisposable
         if (_locked || Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
         _locked = true;
         _vm.IsLocked = true;
+        HostDeck.Presentation.Services.SecurityEvents.Record(HostDeck.Presentation.Services.SecurityEventKind.Locked, reason is null ? "trigger=user" : "trigger=automatic");
         try
         {
             var hidden = desktop.Windows.Where(w => w.IsVisible).ToList();

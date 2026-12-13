@@ -23,11 +23,19 @@ public sealed partial class SessionTabViewModel : ObservableObject
         _isTransient = isTransient;
         _vaultForReconnect = vaultForReconnect ?? (_ => vault);
         _liveEntry = liveEntry ?? (c => c);
-        Settings = SettingsResolver.Resolve(connection);
+        var policy = Services.SecurityPolicy.Current;
+        Settings = policy.Restrict(SettingsResolver.Resolve(connection));
         Credentials = CredentialResolver.Resolve(connection, vault);
         Protocol = Settings.Protocol ?? ProtocolKind.Rdp;
+        PolicyBlock = policy.BlockReason(Protocol);
         _title = connection.Name;
     }
+
+    /// <summary>Machine policy (M4) does not allow this protocol – the tab gets no engine and never connects.</summary>
+    public string? PolicyBlock { get; }
+
+    /// <summary>Text for tabs without an engine.</summary>
+    public string PlaceholderMessage => PolicyBlock ?? "This protocol is not supported yet.";
 
     private readonly Func<ConnectionNode, CredentialVault> _vaultForReconnect;
     private readonly Func<ConnectionNode, ConnectionNode?> _liveEntry;
@@ -54,13 +62,14 @@ public sealed partial class SessionTabViewModel : ObservableObject
     /// <returns><c>null</c> = verbinden; sonst Grund, warum dieser Tab nicht mehr verbinden kann.</returns>
     public string? PrepareConnect()
     {
+        if (PolicyBlock is not null) return PolicyBlock;
         if (!_connectedBefore)
         {
             _connectedBefore = true;
             return null;
         }
         var live = _liveEntry(Connection) ?? Connection;
-        var settings = SettingsResolver.Resolve(live);
+        var settings = Services.SecurityPolicy.Current.Restrict(SettingsResolver.Resolve(live));
         if ((settings.Protocol ?? ProtocolKind.Rdp) != Protocol)
             return $"The protocol of “{live.Name}” was changed to {(settings.Protocol ?? ProtocolKind.Rdp).DisplayName()} – close this tab and open the entry again.";
         // Erst Ziel/Einstellungen übernehmen, dann den Vault erfragen: die Zielbestätigung prüft das aktuelle Ziel

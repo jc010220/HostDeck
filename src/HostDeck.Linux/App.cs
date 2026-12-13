@@ -72,6 +72,8 @@ public sealed class App : Application
             var settingsStore = new JsonSettingsStore(JsonSettingsStore.DefaultPath);
             var theme = new ThemeService();
             theme.Apply(settingsStore.Load().Theme); // Entsperr-Dialog bereits im richtigen Theme
+            if (Program.PolicyWarning is { } policyWarning)
+                new MessageDialog("HostDeck policy", policyWarning, isError: true).ShowModal(null);
 
             try
             {
@@ -100,7 +102,8 @@ public sealed class App : Application
             viewModel.AppVersion = _updates.CurrentVersion;
             viewModel.CheckForUpdatesAction = () => _ = _updates.CheckAsync(interactive: true);
             viewModel.RestoreBackupAction = file => new BackupRestore(viewModel, _store!, _backups, () => { _store = null; }).Run(file);
-            _lock = new LockService(viewModel, pw => _store?.VerifyMasterPassword(pw) == true);
+            viewModel.SecurityEventLog = SecurityStartup.EventLog;
+            _lock = new LockService(viewModel, pw => SecurityStartup.RecordUnlock(_store?.VerifyMasterPassword(pw) == true, "lock-screen"));
             viewModel.LockAction = () => _lock.Lock();
 
             var window = MainWindowInstance = new MainWindow(viewModel);
@@ -159,10 +162,13 @@ public sealed class App : Application
             }
             try
             {
-                return EncryptedConnectionStore.Open(path, dialog.Password);
+                var store = EncryptedConnectionStore.Open(path, dialog.Password);
+                SecurityStartup.RecordUnlock(true, "startup method=password");
+                return store;
             }
             catch (WrongMasterPasswordException)
             {
+                SecurityStartup.RecordUnlock(false, "startup");
                 error = "Wrong master password.";
             }
             catch (InvalidDataException ex)

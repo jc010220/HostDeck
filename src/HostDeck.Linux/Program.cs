@@ -6,6 +6,9 @@ namespace HostDeck.Linux;
 
 internal static class Program
 {
+    /// <summary>M4: policy file exists but is unusable – shown once the UI is up.</summary>
+    internal static string? PolicyWarning;
+
     private static FileStream? _instanceLock;
 
     [STAThread]
@@ -17,6 +20,7 @@ internal static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("Background task", e.Exception); e.SetObserved(); };
         HostDeck.Presentation.Services.AppLog.Sink = Log.Error;
         HostDeck.Presentation.Services.AppLog.InfoSink = Log.Info;
+        PolicyWarning = SecurityStartup.Initialize();
 
         // Eigene Ordner nur für den Benutzer lesbar (auch bereits bestehende)
         foreach (var dir in new[] { AppPaths.ConfigDirectory, AppPaths.DataDirectory, AppPaths.StateDirectory })

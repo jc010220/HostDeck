@@ -50,6 +50,7 @@
             <TabItem Header="Behavior">
                 <ScrollViewer><StackPanel Margin="24,4,24,0" Spacing="4">
                     <TextBlock Classes="section" Text="Behavior" />
+                    <TextBlock Text="{Binding PolicyNotice}" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="#C08000" IsVisible="{Binding HasPolicyNotice}" />
                     <Grid ColumnDefinitions="220,*">
                         <TextBlock Text="Lock automatically" VerticalAlignment="Center" />
                         <ComboBox Grid.Column="1" ItemsSource="{Binding AutoLockOptions}" SelectedItem="{Binding AutoLock}" HorizontalAlignment="Stretch"
@@ -57,7 +58,7 @@
                             <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:SettingsViewModel+LockOption"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                         </ComboBox>
                     </Grid>
-                    <CheckBox Content="Lock when the desktop session is locked or the computer suspends" IsChecked="{Binding LockWithWindows}" />
+                    <CheckBox Content="Lock when the desktop session is locked or the computer suspends" IsChecked="{Binding LockWithWindows}" IsEnabled="{Binding CanChangeLockWithSession}" />
                     <Grid ColumnDefinitions="220,*" Margin="0,8,0,0">
                         <TextBlock Text="Quick connect default protocol" VerticalAlignment="Center" />
                         <ComboBox Grid.Column="1" ItemsSource="{Binding Protocols}" SelectedItem="{Binding DefaultProtocol}" HorizontalAlignment="Stretch">
@@ -73,7 +74,7 @@
                     <CheckBox Content="Ctrl+V pastes in the terminal" IsChecked="{Binding CtrlVPaste}"
                               ToolTip.Tip="Off: Ctrl+V goes to the server like in Linux terminals (bash: insert next key literally, nano: page down, vim: block selection). Ctrl+Shift+V and Shift+Insert always paste." />
                     <CheckBox Content="Right-click in the terminal opens a menu (otherwise it pastes directly)" IsChecked="{Binding RightClickMenu}" />
-                    <CheckBox Content="Log terminal sessions to text files (SSH, Telnet, serial)" IsChecked="{Binding SessionLogging}"
+                    <CheckBox Content="Log terminal sessions to text files (SSH, Telnet, serial)" IsChecked="{Binding SessionLogging}" IsEnabled="{Binding CanChangeSessionLogging}"
                               ToolTip.Tip="Like PuTTY session logging: one file per tab with everything the device shows (colors removed). Applies to tabs opened after saving. Logs can contain sensitive output (configurations, keys) – files are readable only by you." />
                     <DockPanel Margin="26,0,0,0" IsVisible="{Binding SessionLogging}">
                         <Button DockPanel.Dock="Right" Content="Open folder" Margin="6,0,0,0" Click="OnOpenSessionLogFolder" />
@@ -176,7 +177,7 @@
                     <TextBlock Classes="section" Text="Updates" />
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Check for updates now" Click="OnCheckForUpdates" VerticalAlignment="Center" />
-                        <ToggleSwitch Content="Install updates automatically" IsChecked="{Binding AutoUpdate}" VerticalAlignment="Center" />
+                        <ToggleSwitch Content="Install updates automatically" IsChecked="{Binding AutoUpdate}" IsEnabled="{Binding CanChangeAutoUpdate}" VerticalAlignment="Center" />
                     </DockPanel>
                     <TextBlock Classes="hint" Text="AppImage: HostDeck checks once a day, downloads new versions in the background and installs them when you close the app. Installed from the .deb package: updates come with the package (apt)." />
                     <TextBlock Classes="hint" Text="{Binding LastUpdateCheckText}" />

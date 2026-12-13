@@ -174,6 +174,16 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
         }
     }
 
+    /// <summary>M4: host key decisions go to the local security event log (host, port, key type, fingerprint – no secrets).</summary>
+    internal static HostKeyDecision RecordHostKeyDecision(HostKeyInfo info, HostKeyDecision decision)
+    {
+        var kind = decision == HostKeyDecision.Reject ? SecurityEventKind.HostKeyRejected
+            : info.Changed ? SecurityEventKind.HostKeyChanged : SecurityEventKind.HostKeyAccepted;
+        SecurityEvents.Record(kind, $"host={info.Host}:{info.Port} type={info.KeyType} fingerprint={info.Fingerprint}"
+            + (info.Changed ? $" previous={info.PreviousFingerprint}" : "") + $" decision={decision}");
+        return decision;
+    }
+
     [RelayCommand]
     public async Task ConnectAsync()
     {
@@ -293,7 +303,7 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
             {
                 var current = endpoint;
                 await session.ConnectAsync(
-                    info => OnUiAndWait(() => _dialogs.AskHostKey(info)),
+                    info => RecordHostKeyDecision(info, OnUiAndWait(() => _dialogs.AskHostKey(info))),
                     (prompt, echo) => OnUiAndWait(() => _dialogs.Prompt($"{current.Host}", prompt, secret: !echo)), ct);
                 if (ct.IsCancellationRequested) { await session.DisposeAsync(); return; } // Tab inzwischen geschlossen
                 _session = session;

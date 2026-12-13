@@ -32,6 +32,7 @@ public partial class App : Application
         Log.Cleanup();
         HostDeck.Presentation.Services.AppLog.Sink = Log.Error;
         HostDeck.Presentation.Services.AppLog.InfoSink = Log.Info;
+        var policyWarning = SecurityStartup.Initialize();
         ShutdownMode = ShutdownMode.OnExplicitShutdown; // Dialoge vor dem Hauptfenster dürfen die App nicht beenden
 
         // Zwei Instanzen würden sich gegenseitig die Datenbank überschreiben
@@ -43,6 +44,8 @@ public partial class App : Application
             return;
         }
 
+        if (policyWarning is not null)
+            MessageBox.Show(policyWarning, "HostDeck policy", MessageBoxButton.OK, MessageBoxImage.Warning);
         var settingsStore = new JsonSettingsStore(JsonSettingsStore.DefaultPath);
         var theme = new ThemeService();
         theme.Apply(settingsStore.Load().Theme); // Entsperr-Dialog bereits im richtigen Theme
@@ -74,7 +77,8 @@ public partial class App : Application
         viewModel.AppVersion = _updates.CurrentVersion;
         viewModel.CheckForUpdatesAction = () => _ = _updates.CheckAsync(interactive: true);
         viewModel.RestoreBackupAction = RestoreBackup;
-        _lock = new LockService(viewModel, pw => _store?.VerifyMasterPassword(pw) == true);
+        viewModel.SecurityEventLog = SecurityStartup.EventLog;
+        _lock = new LockService(viewModel, pw => SecurityStartup.RecordUnlock(_store?.VerifyMasterPassword(pw) == true, "lock-screen"));
         viewModel.LockAction = () => _lock.Lock();
         _viewModel = viewModel;
         var window = new MainWindow(viewModel);
@@ -127,7 +131,10 @@ public partial class App : Application
         try
         {
             if (OperatingSystem.IsWindows() && EncryptedConnectionStore.TryOpenWithDevice(path, device) is { } viaDevice)
+            {
+                SecurityStartup.RecordUnlock(true, "startup method=device");
                 return viaDevice;
+            }
         }
         catch (InvalidDataException) { /* Geräteschlüssel passt nicht mehr ⇒ Passwort abfragen */ }
 
@@ -145,11 +152,13 @@ public partial class App : Application
             try
             {
                 var store = EncryptedConnectionStore.Open(path, dialog.Password);
+                SecurityStartup.RecordUnlock(true, "startup method=password");
                 if (dialog.Remember) store.EnableDeviceUnlock(device);
                 return store;
             }
             catch (WrongMasterPasswordException)
             {
+                SecurityStartup.RecordUnlock(false, "startup");
                 error = "Wrong master password.";
             }
             catch (InvalidDataException ex)
@@ -265,6 +274,7 @@ public partial class App : Application
             _store = null;
             RestoreTransaction.Commit(stagedCopy, target);
             Log.Info($"Restore: {Path.GetFileName(backupFile)} restored");
+            HostDeck.Presentation.Services.SecurityEvents.Record(HostDeck.Presentation.Services.SecurityEventKind.BackupRestored, $"file={Path.GetFileName(backupFile)}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {

@@ -58,6 +58,7 @@ public sealed class LockService : IDisposable
         if (_locked || Application.Current is not { } app) return;
         _locked = true;
         _vm.IsLocked = true;
+        HostDeck.Presentation.Services.SecurityEvents.Record(HostDeck.Presentation.Services.SecurityEventKind.Locked, reason is null ? "trigger=user" : "trigger=automatic");
         try
         {
             // RDP-Vollbild verlassen, dann WPF-Fenster und alle übrigen sichtbaren Fenster dieses Threads (offene Meldungen,

@@ -35,7 +35,7 @@
 
 ## Current task
 
-- Release 1.2.6: tag `v1.2.6` (Windows workflow) and run the Linux workflow (`linux-v1.2.6`); check both runs.
+- None – the program is complete. Releases `v1.2.6` and `linux-v1.2.6` are published (both from `9b22b9b`, both workflows green).
 
 ## Open tasks
 
@@ -93,4 +93,5 @@
 
 ## Next concrete step
 
-- Watch the release runs for `v1.2.6` and `linux-v1.2.6`; then the follow-ups listed in `ENTERPRISE_READINESS.md`.
+- Follow-ups listed in `ENTERPRISE_READINESS.md` (code signing, Windows interactive test pass, SMB test, logind inhibitor, SFTP folders, Linux Secret Service, Linux RDP drive notice).
+- Note: tag pushes from this cloud session are refused by the git proxy; releases were started with `gh workflow run` (the workflows create the tags).

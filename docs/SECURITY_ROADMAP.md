@@ -112,4 +112,4 @@ Baseline 1.2.5 (`818949f`). Work happens directly on `main` (no feature branches
 - **Final audit:** all 20 findings closed in code: 19 VERIFIED (with the platform limits in the summary table), HD-07 FIXED without a red baseline test. No finding is OPEN.
 - **Still BLOCKED / NOT TESTED:** code signing (no certificate), interactive Windows UI, Windows DPAPI files, real logind, real TOTP/push MFA, SMB share with several PCs, VNC server, RDP against a real server.
 - **Not claimed:** role-based access control (none – file share permissions decide), tamper-proof audit (the local log is not), policy as a security boundary (client-side only).
-- **Release 1.2.6:** version bumped in `Directory.Build.props`; Windows `v1.2.6` and Linux `linux-v1.2.6` are built and published by the release workflows (owner's request).
+- **Release 1.2.6:** published – Windows `v1.2.6` and Linux `linux-v1.2.6`, both built from `9b22b9b` by the release workflows (tests included), with checksums and build provenance (owner's request).

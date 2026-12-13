@@ -133,7 +133,8 @@ Details je Befund: `docs/SECURITY_AUDIT.md`.
 | Windows-App `HostDeck.App` (Debug, `EnableWindowsTargeting`, auf Linux) | 0 Warnungen, 0 Fehler |
 | Linux-App `HostDeck.Linux` (Release) | 0 Warnungen, 0 Fehler |
 | GitHub-CI (`ci.yml`) für jeden Push bis M5 | erfolgreich |
-| Release-Builds 1.2.6 | werden durch die Release-Workflows erstellt; Ergebnis siehe Abschnitt 20 bzw. GitHub Actions |
+| Release-Workflow Windows (`release.yml`, inkl. Tests auf Windows) | erfolgreich – Release `v1.2.6` veröffentlicht (Setup, Portable, Update-Pakete, `SHA256SUMS.txt`, Build-Provenance) |
+| Release-Workflow Linux (`release-linux.yml`, inkl. Tests) | erfolgreich – Release `linux-v1.2.6` veröffentlicht (.deb, AppImage, Update-Pakete, `SHA256SUMS-linux.txt`, Build-Provenance) |
 
 ## 11. Ergebnisse sämtlicher Tests
 
@@ -260,7 +261,7 @@ Einzelmessungen; Bedingungen: 5.000 synthetische Einträge in 50 Ordnern, Debug-
   - Akzeptanz des fehlenden Code-Signings.
 - **Keine Freigabe** für Umgebungen, die personenbezogene Rechte an geteilten Zugangsdaten, ein manipulationssicheres zentrales Audit oder ausschließlich signierte Software verlangen.
 - Vor einem breiten Windows-Rollout ist ein interaktiver Testdurchgang auf Windows nötig.
-- Die Veröffentlichung von `v1.2.6` (Windows) und `linux-v1.2.6` (Linux) erfolgt auf ausdrücklichen Wunsch des Eigentümers über die Release-Workflows.
+- `v1.2.6` (Windows) und `linux-v1.2.6` (Linux) wurden auf ausdrücklichen Wunsch des Eigentümers über die Release-Workflows veröffentlicht; beide Tags zeigen auf Commit `9b22b9b`.
 
 ### Freigabematrix nach Betriebsart
 

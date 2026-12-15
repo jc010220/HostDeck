@@ -72,6 +72,14 @@
 - Windows UI paths are tested only through the view models. There is no interactive Windows run.
 - HD-07 has no red baseline test.
 - HD-13 signing is BLOCKED (no certificate).
+- **Reported by the owner (2026-12, not yet analysed):** pasting into an SSH terminal (Ubuntu target, bash) sometimes shows the
+  bracketed-paste markers literally, e.g. `^[[200~docker logs web~`. "Sometimes" only; app platform (Windows/Linux) not yet known.
+  - Meaning: HostDeck wrapped the paste in `ESC[200~ … ESC[201~` while the remote side was not in bracketed-paste mode.
+  - Suspects: mode 2004 state out of sync (e.g. paste while a command is still running or right after a program/shell switched
+    2004 off; state not reset on reconnect/nested ssh), or a race between the remote's `ESC[?2004l` and the paste.
+  - Where to look: `TerminalEmulator.BracketedPaste` (Linux, `src/HostDeck.Terminal/TerminalEmulator.cs`), xterm.js paste path (Windows),
+    paste handling in `TerminalSessionViewModel` / `PastePolicy`.
+  - Next: reproduce, then add a regression test.
 
 ## Test environment
 

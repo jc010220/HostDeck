@@ -73,7 +73,12 @@
 - HD-07 has no red baseline test.
 - HD-13 signing is BLOCKED (no certificate).
 - **Reported by the owner (2026-12, not yet analysed):** pasting into an SSH terminal (Ubuntu target, bash) sometimes shows the
-  bracketed-paste markers literally, e.g. `^[[200~docker logs web~`. "Sometimes" only; app platform (Windows/Linux) not yet known.
+  bracketed-paste markers literally, e.g. `^[[200~docker logs web~`. "Sometimes" only. Seen on **Windows**, pasted with a
+  **keyboard shortcut**; unknown whether a command was still running.
+  - Windows path: `TerminalView.Paste` (C#) posts `{t:'paste'}` to WebView2; `terminal.js` calls `term.paste()`, which wraps
+    the text according to xterm.js' own mode 2004 state – i.e. the state of the output already rendered, not of the remote side
+    right now. Leading suspect: a race – paste arrives while bash has already left readline (Enter pressed, `ESC[?2004l` not yet
+    rendered) or before the next prompt re-enables it; the tty then echoes the markers as typeahead.
   - Meaning: HostDeck wrapped the paste in `ESC[200~ … ESC[201~` while the remote side was not in bracketed-paste mode.
   - Suspects: mode 2004 state out of sync (e.g. paste while a command is still running or right after a program/shell switched
     2004 off; state not reset on reconnect/nested ssh), or a race between the remote's `ESC[?2004l` and the paste.

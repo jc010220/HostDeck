@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.8
 
 - **Updates:** when the update server cannot be reached (no network, DNS, VPN or proxy), the message now says so. The
   hint about a missing access token only appears when GitHub actually refuses access (401/403/404) and no token is

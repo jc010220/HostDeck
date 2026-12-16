@@ -13,7 +13,7 @@ namespace HostDeck.Desktop;
 /// </summary>
 public sealed class UpdateService(MainViewModel vm, IDialogService dialogs, IConnectionStore store)
 {
-    /// <summary>Standardquelle: Releases des HostDeck-Repos (privat ⇒ Token nötig).</summary>
+    /// <summary>Standardquelle: Releases des HostDeck-Repos (öffentlich; ein Token ist nur für private Repositories nötig).</summary>
     public const string DefaultSource = "https://github.com/jc010220/HostDeck";
     private const string TokenDocument = SettingsViewModel.UpdateTokenDocument;
     private IUpdateClient? _manager;
@@ -82,6 +82,30 @@ public sealed class UpdateService(MainViewModel vm, IDialogService dialogs, ICon
             catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or InvalidOperationException) { _manager = null; _sourceError = ex.Message; }
             return _manager;
         }
+    }
+
+    /// <summary>
+    /// Hinweis passend zur Fehlerart: Netzwerk/DNS ⇒ Verbindung prüfen; nur eine Ablehnung durch GitHub (401/403/404)
+    /// ohne gespeicherten Token deutet auf ein privates Repository hin – sonst kein Token-Hinweis.
+    /// </summary>
+    internal static string FailureHint(Exception ex, bool missingToken)
+    {
+        var chain = new List<Exception>();
+        var pending = new Stack<Exception>([ex]);
+        while (pending.Count > 0 && chain.Count < 32)
+        {
+            var e = pending.Pop();
+            chain.Add(e);
+            if (e is AggregateException agg) foreach (var inner in agg.InnerExceptions) pending.Push(inner);
+            else if (e.InnerException is { } inner) pending.Push(inner);
+        }
+        if (chain.Any(e => e is System.Net.Sockets.SocketException or TimeoutException
+                || e is System.Net.Http.HttpRequestException { StatusCode: null }))
+            return " The update server could not be reached – check the network connection, VPN, proxy or DNS and try again later.";
+        if (missingToken && chain.OfType<System.Net.Http.HttpRequestException>().Any(e =>
+                e.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound))
+            return " If the GitHub repository is private, an access token is needed (Settings → Updates).";
+        return "";
     }
 
     private static bool IsGithub(string? source) =>
@@ -186,7 +210,7 @@ public sealed class UpdateService(MainViewModel vm, IDialogService dialogs, ICon
         {
             if (operation.IsCancellationRequested || _active != operation) return;
             var missingToken = IsGithub(vm.Settings.UpdateSource) && string.IsNullOrEmpty(store.ReadDocument(TokenDocument));
-            var hint = missingToken ? " The access token for the private GitHub repository is missing (Settings → Updates)." : "";
+            var hint = FailureHint(ex, missingToken);
             if (interactive) dialogs.ShowError("Updates", $"Update check failed: {ex.Message}{hint}");
             else vm.StatusText = "Update check failed." + hint;
         }

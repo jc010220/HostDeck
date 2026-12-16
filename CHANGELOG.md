@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Updates:** when the update server cannot be reached (no network, DNS, VPN or proxy), the message now says so. The
+  hint about a missing access token only appears when GitHub actually refuses access (401/403/404) and no token is
+  stored – the default HostDeck repository is public and needs no token.
+
 ## 1.2.7
 
 Hardening from pull request #3 plus the fixes from its review.

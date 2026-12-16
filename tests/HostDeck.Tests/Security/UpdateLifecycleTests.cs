@@ -13,9 +13,11 @@ public sealed class UpdateLifecycleTests
         public string CurrentVersion => "1.0.0";
         public int Downloads, Restarts, Installs;
         public Action? DuringCheck, DuringDownload;
+        public Exception? CheckFails;
         public Task<UpdateInfo?> CheckForUpdatesAsync()
         {
             DuringCheck?.Invoke();
+            if (CheckFails is not null) return Task.FromException<UpdateInfo?>(CheckFails);
             return Task.FromResult<UpdateInfo?>(new UpdateInfo(
                 new VelopackAsset { Version = SemanticVersion.Parse("2.0.0") }, false, null, []));
         }
@@ -84,5 +86,38 @@ public sealed class UpdateLifecycleTests
         service.ApplyOnExit();
         service.ApplyOnExit();
         Assert.Equal(1, client.Installs);
+    }
+
+    private static HttpRequestException DnsFailure() =>
+        new(HttpRequestError.NameResolutionError, "No such host is known. (api.github.com:443)",
+            new System.Net.Sockets.SocketException(11001));
+
+    [Fact]
+    public async Task A_dns_failure_points_to_the_network_and_not_to_a_missing_token()
+    {
+        var (vm, dialogs, _, store) = Create();
+        vm.Settings.UpdateSource = UpdateService.DefaultSource;   // GitHub, kein Token gespeichert
+        var client = new TestClient { CheckFails = DnsFailure() };
+        var service = new UpdateService(vm, dialogs, store) { CreateClient = _ => client };
+        service.Register();
+
+        await service.CheckAsync(interactive: true);
+
+        var error = Assert.Single(dialogs.Errors);
+        Assert.Contains("No such host is known", error);
+        Assert.Contains("network connection", error);
+        Assert.DoesNotContain("token", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void The_token_hint_appears_only_when_GitHub_refuses_access_without_a_token()
+    {
+        var notFound = new HttpRequestException("Response status code does not indicate success: 404 (Not Found).", null,
+            System.Net.HttpStatusCode.NotFound);
+        Assert.Contains("access token", UpdateService.FailureHint(notFound, missingToken: true));
+        Assert.Contains("access token", UpdateService.FailureHint(new AggregateException(notFound), missingToken: true));
+        Assert.Equal("", UpdateService.FailureHint(notFound, missingToken: false));
+        Assert.DoesNotContain("token", UpdateService.FailureHint(DnsFailure(), missingToken: true));
+        Assert.Equal("", UpdateService.FailureHint(new InvalidDataException("feed damaged"), missingToken: true));
     }
 }

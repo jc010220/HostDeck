@@ -14,6 +14,9 @@
 - **Choosing vault credentials for a connection** removes the connection's own username, domain and password – the vault
   entry takes precedence anyway, so they would only be left behind unused. Selecting "(none)" again before saving brings
   them back. In shared libraries the fields stay, because they belong to the whole team.
+- **Drag & drop in the tree:** the insertion line is always drawn in the middle between the two rows it stands for.
+  Before, the same gap showed the line either at the top of the lower row or at the bottom of the upper row, depending
+  on which half the mouse was over.
 
 ## 1.2.7
 

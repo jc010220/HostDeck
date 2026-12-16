@@ -88,7 +88,7 @@ public static class TreeDragDrop
         AutoScroll(tree, e);
         AutoExpand(target, position);
 
-        if (allowed && container is not null) ShowAdorner(container, position, sources.Count);
+        if (allowed && container is not null) ShowAdorner(tree, container, position, sources.Count);
         else ClearAdorner();
     }
 
@@ -197,18 +197,50 @@ public static class TreeDragDrop
         return null;
     }
 
-    private static void ShowAdorner(TreeViewItem container, DropPosition position, int count)
+    private static void ShowAdorner(TreeView tree, TreeViewItem container, DropPosition position, int count)
     {
-        var header = container.Template.FindName("PART_Header", container) as UIElement ?? container;
+        var header = container.Template.FindName("PART_Header", container) as FrameworkElement ?? container;
         if (_adorner?.AdornedElement == header)
         {
-            _adorner.Position = position;
+            if (_adorner.Position != position) _adorner.Show(position, LineY(tree, header, position));
             return;
         }
         ClearAdorner();
         if (AdornerLayer.GetAdornerLayer(header) is not { } layer) return;
-        _adorner = new DropAdorner(header) { Position = position, Count = count };
+        _adorner = new DropAdorner(header) { Count = count };
+        _adorner.Show(position, LineY(tree, header, position));
         layer.Add(_adorner);
+    }
+
+    /// <summary>Linie mittig in der Lücke zur Nachbarzeile (in Koordinaten der Kopfzeile <paramref name="header"/>).</summary>
+    private static double LineY(TreeView tree, FrameworkElement header, DropPosition position)
+    {
+        if (Bounds(tree, header) is not { } row) return position == DropPosition.After ? header.ActualHeight - 1 : 1;
+        var others = new List<(double Top, double Bottom)>();
+        foreach (var item in Descendants<TreeViewItem>(tree))
+        {
+            if (item.Template?.FindName("PART_Header", item) is FrameworkElement other && other != header && other.IsVisible
+                && Bounds(tree, other) is { } b)
+                others.Add(b);
+        }
+        return DropLine.Y(position, row, others) - row.Top;
+    }
+
+    private static (double Top, double Bottom)? Bounds(TreeView tree, FrameworkElement element)
+    {
+        if (element.ActualHeight <= 0 || !element.IsDescendantOf(tree)) return null;
+        var rect = element.TransformToAncestor(tree).TransformBounds(new Rect(element.RenderSize));
+        return (rect.Top, rect.Bottom);
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T t) yield return t;
+            foreach (var found in Descendants<T>(child)) yield return found;
+        }
     }
 
     private static void ClearAdorner()
@@ -221,13 +253,16 @@ public static class TreeDragDrop
     /// <summary>Einfügelinie (davor/dahinter) bzw. Rahmen (in Ordner) in Akzentfarbe.</summary>
     private sealed class DropAdorner(UIElement adorned) : Adorner(adorned)
     {
-        private DropPosition _position;
         public int Count { get; init; } = 1;
+        public DropPosition Position { get; private set; }
+        /// <summary>Höhe der Einfügelinie relativ zur Kopfzeile (darf außerhalb liegen: Mitte der Lücke zur Nachbarzeile).</summary>
+        private double _lineY;
 
-        public DropPosition Position
+        public void Show(DropPosition position, double lineY)
         {
-            get => _position;
-            set { _position = value; InvalidateVisual(); }
+            Position = position;
+            _lineY = lineY;
+            InvalidateVisual();
         }
 
         protected override void OnRender(DrawingContext dc)
@@ -237,8 +272,7 @@ public static class TreeDragDrop
             var size = AdornedElement.RenderSize;
             switch (Position)
             {
-                case DropPosition.Before: dc.DrawLine(pen, new Point(0, 1), new Point(size.Width, 1)); break;
-                case DropPosition.After: dc.DrawLine(pen, new Point(0, size.Height - 1), new Point(size.Width, size.Height - 1)); break;
+                case DropPosition.Before or DropPosition.After: dc.DrawLine(pen, new Point(0, _lineY), new Point(size.Width, _lineY)); break;
                 default: dc.DrawRoundedRectangle(null, pen, new Rect(1, 1, Math.Max(0, size.Width - 2), Math.Max(0, size.Height - 2)), 4, 4); break;
             }
             if (Count > 1)
@@ -247,7 +281,7 @@ public static class TreeDragDrop
                 var text = new FormattedText(Count.ToString(System.Globalization.CultureInfo.CurrentCulture), System.Globalization.CultureInfo.CurrentCulture,
                     FlowDirection.LeftToRight, new Typeface("Segoe UI Semibold"), 11, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
                 var w = Math.Max(text.Width + 10, 18);
-                var y = Position switch { DropPosition.Before => 1 - 8, DropPosition.After => size.Height - 1 - 8, _ => size.Height / 2 - 8 };
+                var y = Position == DropPosition.Into ? size.Height / 2 - 8 : _lineY - 8;
                 var badge = new Rect(Math.Max(0, size.Width - w - 2), y, w, 16);
                 dc.DrawRoundedRectangle(brush, null, badge, 8, 8);
                 dc.DrawText(text, new Point(badge.X + (badge.Width - text.Width) / 2, badge.Y + (16 - text.Height) / 2));

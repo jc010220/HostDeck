@@ -492,7 +492,13 @@ public partial class MainWindow : Window
             TreeDropMarker.Background = TreeDropMarker.BorderBrush;
             TreeDropMarker.Width = width;
             TreeDropMarker.Height = 2;
-            markerTop = position == DropPosition.Before ? origin.Y - 1 : origin.Y + height - 1;
+            // Mitte der Lücke zur Nachbarzeile – „davor“ und „dahinter“ derselben Lücke sehen gleich aus
+            var others = SessionTreeView.GetVisualDescendants().OfType<TreeViewItem>()
+                .Select(HeaderRow).OfType<Control>()
+                .Where(c => c != row && c.IsEffectivelyVisible && c.Bounds.Height > 0)
+                .Select(c => c.TranslatePoint(new Point(0, 0), TreeDropOverlay) is { } p ? (p.Y, p.Y + c.Bounds.Height) : ((double, double)?)null)
+                .OfType<(double, double)>();
+            markerTop = DropLine.Y(position, (origin.Y, origin.Y + height), others) - 1;
         }
         Canvas.SetLeft(TreeDropMarker, origin.X);
         Canvas.SetTop(TreeDropMarker, markerTop);

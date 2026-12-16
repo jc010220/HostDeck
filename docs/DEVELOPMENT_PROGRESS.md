@@ -37,7 +37,7 @@
 
 - None. Releases `v1.2.6` and `linux-v1.2.6` are published (both from `9b22b9b`, both workflows green).
 - Pull request #3 (`fix/team-sync-conflicts`) is merged into `main` (merge commit `28e942e`). The 8 findings from its
-  review are fixed on `main` (CHANGELOG "Unreleased"), each with a test that was shown to fail without the fix:
+  review are fixed on `main` (CHANGELOG 1.2.7), each with a test that was shown to fail without the fix:
   - SFTP replace keeps permissions/owner: `SshIntegrationTests.Sftp_overwrite_keeps_the_permissions_of_the_previous_file`.
   - SFTP upload pipelined again (`UploadFileAsync`): not measured on a high-latency link.
   - SFTP replace without posix-rename: `SftpPublishTests.Without_atomic_rename_*`.
@@ -46,7 +46,7 @@
   - Legacy shared `policy.json` only raised: `TeamBackupTests.An_existing_shared_policy_*`, `No_shared_policy_file_*`.
   - Restore without the resolved-file document: `M3RestoreVersionTests.Restore_works_for_a_library_file_connected_before_*`.
   - Single undecryptable password: `Team/UnreadableSecretTests.cs`.
-- No new version has been built for these changes.
+- Version 1.2.7 (owner's request): `Directory.Build.props`, CHANGELOG; releases started with `gh workflow run` (see below).
 
 ## Open tasks
 

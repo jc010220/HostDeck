@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.7
 
-Hardening from pull request #3 (taken over into `main`) plus the fixes from its review.
+Hardening from pull request #3 plus the fixes from its review.
 
 - **Shared libraries:** conflicts stay open until you choose a version; restore and RDP targets are checked again right
   before use; failed saves are reported.

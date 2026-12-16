@@ -16,7 +16,7 @@ the full draft asset list, file sizes and GitHub SHA-256 digests, including the 
 A missing digest or a mismatch stops publication. Test these checks offline with Python 3.11 or later
 using `python -B packaging/test_release_assets.py`.
 
-These changes apply to future builds. On 1.2.6, the three feed files differ from their attested digests.
+These changes apply from 1.2.7 on. On 1.2.6, the three feed files differ from their attested digests.
 The Linux checksum list also contains an outdated hash for `releases.linux.json`. Verify the individual
 binaries separately and exclude those metadata files from automated distribution.
 

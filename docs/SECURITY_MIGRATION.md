@@ -1,9 +1,9 @@
 # Security migration guide
 
-## Changes after 1.2.6
+## Changes in 1.2.7
 
-These changes apply to builds containing the fixes in [PR #3](https://github.com/jc010220/HostDeck/pull/3).
-The published 1.2.6 installers still have the earlier behaviour described below.
+These changes come with 1.2.7 (fixes from [PR #3](https://github.com/jc010220/HostDeck/pull/3) and its review).
+1.2.6 installers still have the earlier behaviour described below.
 
 - Deploy the same build to all writers of a shared library. A conflict between deletion and editing
   now stays open until someone chooses a version. Review all conflicts in that library before confirming.
@@ -11,8 +11,12 @@ The published 1.2.6 installers still have the earlier behaviour described below.
   shared fields. Those fields travel with the library and its backups.
 - Keep old personal backups until you have tested recovery of each database. Automatic cleanup only
   covers verified pairs tracked by that database. Manage older copies separately.
-- SFTP uploads use a unique temporary name. Replacing an existing file requires atomic replacement
-  on the server. If unavailable, use a new destination name and verify the upload.
+- SFTP uploads use a unique temporary name. An existing file is replaced atomically and keeps its
+  permissions (and owner, where the server allows it). On servers without atomic rename the old file
+  is set aside first and put back if the replacement fails.
+- A shared library with a password that cannot be decrypted is still read, and the affected entries
+  are named. HostDeck does not save to that file until the password is fixed (for example re-entered
+  in mRemoteNG).
 - SSH password autofill requires an unambiguous hidden password prompt. Linux asks before sharing
   the home directory over RDP for each session. The default keeps the directory private.
 - Read [the release verification notes](RELEASE_VERIFICATION.md) before distributing updates.

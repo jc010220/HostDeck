@@ -35,7 +35,7 @@
 
 ## Current task
 
-- None. Releases `v1.2.6` and `linux-v1.2.6` are published (both from `9b22b9b`, both workflows green).
+- None. Latest releases: `v1.2.7` and `linux-v1.2.7` (see below); 1.2.6 was built from `9b22b9b`.
 - Pull request #3 (`fix/team-sync-conflicts`) is merged into `main` (merge commit `28e942e`). The 8 findings from its
   review are fixed on `main` (CHANGELOG 1.2.7), each with a test that was shown to fail without the fix:
   - SFTP replace keeps permissions/owner: `SshIntegrationTests.Sftp_overwrite_keeps_the_permissions_of_the_previous_file`.
@@ -46,7 +46,12 @@
   - Legacy shared `policy.json` only raised: `TeamBackupTests.An_existing_shared_policy_*`, `No_shared_policy_file_*`.
   - Restore without the resolved-file document: `M3RestoreVersionTests.Restore_works_for_a_library_file_connected_before_*`.
   - Single undecryptable password: `Team/UnreadableSecretTests.cs`.
-- Version 1.2.7 (owner's request): `Directory.Build.props`, CHANGELOG; releases started with `gh workflow run` (see below).
+- Version 1.2.7 (owner's request) is published: `v1.2.7` and `linux-v1.2.7`, both from `dd91669`, both workflows green
+  (first run of the new draft checks and provenance steps from PR #3).
+  - Checked from this session over the REST API: every asset has a GitHub SHA-256 digest that matches the
+    published checksum list, and one build-provenance attestation per asset (incl. the feed files).
+  - Downloaded and recomputed: `RELEASES`, `releases.win.json`, `releases.linux.json`, `hostdeck_1.2.7_amd64.deb` – all match.
+  - Not done here: `gh attestation verify` (needs Sigstore hosts that this session's network does not allow).
 
 ## Open tasks
 

@@ -79,9 +79,14 @@ public sealed class App : Application
             {
                 if (RestoreTransaction.RecoverInterrupted(EncryptedConnectionStore.DefaultPath) is { } recovered) Log.Info("Restore: " + recovered);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 Log.Error("Recover interrupted restore", ex);
+                var message = $"HostDeck could not recover an interrupted restore. The database was not opened.\n\n{ex.Message}\n\n" +
+                              "Keep the restore journal and rollback folder for inspection before restarting.";
+                new MessageDialog("Restore recovery", message, isError: true).ShowModal(null);
+                desktop.Shutdown(1);
+                return;
             }
             var store = UnlockOrCreate(EncryptedConnectionStore.DefaultPath);
             Log.Info(store is null ? "Unlock cancelled" : $"Database opened: {store.DatabasePath} ({new FileInfo(store.DatabasePath).Length / 1024} KB)");

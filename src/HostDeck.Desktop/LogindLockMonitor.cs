@@ -26,11 +26,17 @@ public sealed class LogindLockMonitor : IDisposable
     private readonly DBusConnection _connection;
     private readonly List<IDisposable> _watches = [];
 
-    private LogindLockMonitor(DBusConnection connection, string? sessionPath)
+    private readonly CancellationToken _ownerLost;
+
+    private LogindLockMonitor(DBusConnection connection, string? sessionPath, CancellationToken ownerLost)
     {
         _connection = connection;
         SessionPath = sessionPath;
+        _ownerLost = ownerLost;
     }
+
+    /// <summary>Nach einem Dienstwechsel muss der Sitzungspfad neu ermittelt werden.</summary>
+    public bool IsAvailable => !_ownerLost.IsCancellationRequested;
 
     /// <summary>Objektpfad der eigenen logind-Sitzung (<c>null</c>: nicht ermittelbar – dann nur Suspend).</summary>
     public string? SessionPath { get; }
@@ -47,12 +53,23 @@ public sealed class LogindLockMonitor : IDisposable
     internal static async Task<LogindLockMonitor?> StartAsync(string? address, string? sessionPathOverride, Action<string>? log)
     {
         if (string.IsNullOrEmpty(address)) { log?.Invoke("No D-Bus system bus – locking with the desktop session is not available."); return null; }
-        var connection = new DBusConnection(address);
+        DBusConnection? connection = null;
         try
         {
+            connection = new DBusConnection(address);
             await connection.ConnectAsync().ConfigureAwait(false);
             var sessionPath = sessionPathOverride ?? await ResolveSessionPathAsync(connection, log).ConfigureAwait(false);
-            var monitor = new LogindLockMonitor(connection, sessionPath);
+            // A bus can accept signal subscriptions even when no logind service is running.
+            var watcher = await connection.WatchNameOwnerAsync(LogindName).ConfigureAwait(false);
+            if (watcher.GetCurrentOwner() is not { } owner)
+            {
+                watcher.Dispose();
+                connection.Dispose();
+                log?.Invoke("No logind service on D-Bus – locking with the desktop session is not available.");
+                return null;
+            }
+            var monitor = new LogindLockMonitor(connection, sessionPath, watcher.GetOwnerChangedCancellationToken(owner));
+            monitor._watches.Add(watcher);
             await monitor.WatchAsync().ConfigureAwait(false);
             log?.Invoke(sessionPath is null
                 ? "logind: own session not found – HostDeck locks before suspend, but not with the screen lock."
@@ -60,10 +77,10 @@ public sealed class LogindLockMonitor : IDisposable
             return monitor;
         }
         catch (Exception ex) when (ex is DBusExceptionBase or IOException or System.Net.Sockets.SocketException or InvalidOperationException
-                                       or UnauthorizedAccessException)
+                                       or UnauthorizedAccessException or ArgumentException or FormatException)
         {
             log?.Invoke($"logind not reachable – locking with the desktop session is not available ({ex.GetType().Name}).");
-            connection.Dispose();
+            connection?.Dispose();
             return null;
         }
     }

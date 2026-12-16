@@ -99,7 +99,7 @@ Ctrl+wheel zoom, links (http/https only, opened via `xdg-open`). Highlighting st
   Windows "authentication level" setting from the RDP settings model.
 * Mapping from the existing `RdpPlan`/`RdpSettings`: server/port, user/domain, gateway (`/gateway:g:…,u:…,d:…` – gateway
   password also via the fd), NLA/TLS/RDP security, restricted admin (`/restricted-admin`), colors, audio, clipboard,
-  drives (`/drive:home,~` or custom folders – Windows drive letters do not exist on Linux and are mapped to "home"),
+  drive redirection (Windows drive letters are skipped, and local/all drives require per-session consent to share the home directory),
   printers/smart cards where FreeRDP supports them, performance flags, scale factors. The mapping is a pure function in
   `HostDeck.Protocols.Rdp` (`FreeRdpArguments`) with unit tests, including "no secret in argv".
 * Target-binding rules (`ConfirmTeamTarget`, personal logins bound to a target) are enforced in `MainViewModel` before a

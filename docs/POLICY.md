@@ -52,13 +52,23 @@ connection when it is opened and on every reconnect.
 }
 ```
 
-## Errors
+## Validation and fallback
 
-- A file that cannot be read, has an unknown key (e.g. a typo such as `BlockedProtocol`), an unknown protocol name
-  or `MaxAutoLockMinutes` below 1 is **ignored as a whole**. HostDeck then shows a warning at start, writes it to the
-  log and the security event log, and reports it in **Security overview**. A broken file never blocks HostDeck –
-  so check the overview after deploying a policy.
-- The active rules are listed in **Settings → Behavior** and in **Security overview** (settings menu).
+HostDeck validates all rules together. An unreadable file, invalid JSON, duplicate or unknown keys,
+unknown protocol names, a null protocol list or an auto-lock limit below one minute trigger a warning.
+Use `[]` for an empty protocol list. Check **Security overview** after deployment. The startup dialog
+and overview indicate which policy is active. The local security event log records the validation error.
+
+- A reload within the same process keeps the last valid policy for that file if validation fails.
+- For a restart, administrators can place a validated copy named `policy.last-good.json` beside
+  `policy.json`. Protect both files and their directory against modification by ordinary users.
+  HostDeck reads this backup only when the primary policy fails validation or cannot be read.
+  HostDeck never creates or updates the backup. Keep it current when rules change.
+- If neither a previous policy nor a valid backup is available, the warning states that no machine
+  policy is active. A missing primary file intentionally disables policy enforcement.
+- See **Settings → Behavior** and **Security overview** for the effective rules. On Linux the overview
+  distinguishes full session monitoring, suspend monitoring only and unavailable monitoring. If logind
+  disconnects, restart HostDeck after restoring the service.
 
 ## What the policy does not do
 

@@ -100,6 +100,28 @@ public sealed class M2LogindLockTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task HD19_a_running_bus_without_logind_does_not_count_as_lock_support()
+    {
+        Assert.SkipWhen(_address is null, "dbus-daemon not available.");
+        using var monitor = await LogindLockMonitor.StartAsync(_address, Session, null);
+        Assert.Null(monitor);
+    }
+
+    [Fact]
+    public async Task HD19_losing_the_logind_owner_invalidates_lock_support()
+    {
+        Assert.SkipWhen(_address is null, "dbus-daemon not available.");
+        using var logind = await ConnectAsync(asLogind: true);
+        using var monitor = await LogindLockMonitor.StartAsync(_address, Session, null);
+        Assert.NotNull(monitor);
+        Assert.True(monitor.IsAvailable);
+        logind.Dispose();
+        for (var attempt = 0; attempt < 100 && monitor.IsAvailable; attempt++)
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        Assert.False(monitor.IsAvailable);
+    }
+
+    [Fact]
     public async Task HD19_without_a_bus_the_monitor_reports_unavailable_instead_of_failing()
     {
         var log = new List<string>();

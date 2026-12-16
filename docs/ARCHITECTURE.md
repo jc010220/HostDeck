@@ -279,8 +279,10 @@ local encrypted DB: team subtree (offline copy) + base (fingerprints of last syn
   (a copy) is refused to keep node ids unique in the tree.
 * **Three-way merge (`HostDeck.Core.Sync.TreeMerge`):** base = fingerprints (SHA-256 over all synced fields) of the last sync,
   *mine* = local subtree, *theirs* = current file. Per id: only one side changed ⇒ that side wins; both identical ⇒ fine; both
-  different ⇒ conflict (asked on save, "keep mine" on automatic pull). Deleted on one side but changed on the other ⇒ kept.
-  Parent changes are merged; deleted parents are restored if they still contain changes; move cycles fall back to the file's version.
+  different ⇒ conflict. Editing an entry or adding to a folder deleted by the other side also creates a conflict.
+  A background pull retains the local state and prior base for each conflict, including the affected folder subtree.
+  A save requires an explicit choice for the library's conflicts. Cancelling, locking or suppressing the dialog defers the save.
+  Parent changes are merged and move cycles fall back to the file's version.
   Order follows the file, locally added entries are placed after their local predecessor.
 * **Personal data never syncs:** `CredentialId` (vault assignment, e.g. personal RADIUS logins) and expand state are excluded from
   fingerprints and stripped before writing. The vault itself is never written to the team file.

@@ -414,7 +414,12 @@ public sealed partial class SessionTreeViewModel : ObservableObject
     // ---- Bearbeiten -------------------------------------------------------------------------------
 
     /// <summary>Legt einen Knoten im ausgewählten Ordner (bzw. neben der ausgewählten Verbindung) an.</summary>
-    public TreeItemViewModel Add(TreeNode node)
+    public TreeItemViewModel Add(TreeNode node) => AddCore(node, null)!;
+
+    // Erst nach erfolgreichem Speichern als neuen, dauerhaften Eintrag anzeigen.
+    internal bool TryAddTransient(ConnectionNode node, Func<bool> save) => AddCore(node, save) is not null;
+
+    private TreeItemViewModel? AddCore(TreeNode node, Func<bool>? save)
     {
         var parentItem = SelectedItem switch
         {
@@ -423,14 +428,21 @@ public sealed partial class SessionTreeViewModel : ObservableObject
             null => null,
         };
         var parentFolder = (FolderNode?)parentItem?.Node ?? _tree.Root;
+        if (save is not null && (_tree.Find(parentFolder.Id) != parentFolder || IsLockedDestination?.Invoke(parentFolder) == true))
+            return null;
         parentFolder.Add(node);
+        if (save is not null && !save())
+        {
+            parentFolder.Remove(node);
+            return null;
+        }
 
         var vm = new TreeItemViewModel(node, parentItem);
         (parentItem?.Children ?? Items).Add(vm);
         if (parentItem is not null) parentItem.IsExpanded = true;
         SelectedItem = vm;
         ApplyFilter();
-        NotifyChanged();
+        if (save is null) NotifyChanged();
         return vm;
     }
 

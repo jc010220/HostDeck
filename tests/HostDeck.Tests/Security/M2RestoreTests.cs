@@ -165,6 +165,45 @@ public sealed class M2RestoreTests : IDisposable
         RestoreTransaction.Commit(staged, Db);
         Assert.Equal(["base", "only-in-wal"], Names(Db));
     }
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("{\"Phase\":\"unexpected\"}")]
+    public void Invalid_journal_blocks_recovery_and_cannot_be_overwritten(string raw)
+    {
+        CreateStore(Db, "current");
+        CreateStore(Backup, "backup");
+        var journal = Db + ".restore-journal";
+        File.WriteAllText(journal, raw);
+        var before = File.ReadAllBytes(Db);
+        var key = File.ReadAllBytes(Db + ".key");
+        Assert.Throws<InvalidDataException>(() => RestoreTransaction.RecoverInterrupted(Db));
+        using var staged = StageAndValidate();
+        Assert.ThrowsAny<IOException>(() => RestoreTransaction.Commit(staged, Db));
+        Assert.Equal(before, File.ReadAllBytes(Db));
+        Assert.Equal(key, File.ReadAllBytes(Db + ".key"));
+        Assert.Equal(raw, File.ReadAllText(journal));
+    }
+
+    [Fact]
+    public void Journal_cannot_direct_cleanup_to_an_unrelated_folder()
+    {
+        CreateStore(Db, "current");
+        var journal = Db + ".restore-journal";
+        var folder = Path.Combine(_dir.FullName, "restore-rollback-20261213-120000-123456789abcdef");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "db"), "other files");
+        var raw = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Phase = "installed", RollbackDirectory = folder, Installed = new[] { "db", "key" }
+        });
+        File.WriteAllText(journal, raw);
+        Assert.Throws<InvalidDataException>(() => RestoreTransaction.RecoverInterrupted(Db));
+        Assert.Equal("other files", File.ReadAllText(Path.Combine(folder, "db")));
+        Assert.Equal(raw, File.ReadAllText(journal));
+    }
+
 }
 
 /// <summary>RestoreTransaction.AfterStep ist statisch – Tests dieser Klasse nicht parallel ausführen.</summary>

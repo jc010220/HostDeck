@@ -68,48 +68,52 @@ jobs:
       - name: AppImage und Update-Pakete bauen
         run: vpk pack --channel linux -u HostDeck -v "$VERSION" -p publish -e hostdeck --packTitle HostDeck --packAuthors HostDeck -i packaging/linux/icons/hostdeck-256.png -o releases
 
-      - name: Prüfsummen (SHA-256)
-        working-directory: releases
-        run: |
-          shopt -s nullglob
-          files=(*.deb *.AppImage *-"$VERSION"-*.nupkg releases.linux.json)
-          for required in "hostdeck_${VERSION}_amd64.deb" HostDeck.AppImage releases.linux.json; do
-            [[ -f "$required" ]] || { echo "::error::$required fehlt"; exit 1; }
-          done
-          sha256sum "${files[@]}" > SHA256SUMS-linux.txt
-          cat SHA256SUMS-linux.txt
+      - name: Prüfungen der Release-Dateien testen
+        run: python3 -B packaging/test_release_assets.py
 
-      - name: Herkunftsbescheinigung (Build Provenance)
+      - name: Linux-Entwurf mit den endgültigen Velopack-Metadaten erstellen
+        id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="linux-v$VERSION"
+          # Nur einen verwaisten Entwurf derselben Version und desselben Commits ersetzen.
+          if prior=$(gh release view "$tag" --json isDraft,targetCommitish,name 2>/dev/null); then
+            jq -e --arg sha "$GITHUB_SHA" --arg name "HostDeck $VERSION for Linux" \
+              '.isDraft and .targetCommitish == $sha and .name == $name' <<< "$prior" >/dev/null ||
+              { echo "::error::$tag existiert bereits. Bitte Release oder Entwurf prüfen."; exit 1; }
+            gh release delete "$tag" --yes
+          fi
+          vpk upload github --repoUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --token "$GH_TOKEN" -o releases \
+            --channel linux --tag "$tag" --releaseName "HostDeck $VERSION for Linux" --targetCommitish "$GITHUB_SHA"
+          gh release upload "$tag" "releases/hostdeck_${VERSION}_amd64.deb"
+
+      - name: Entwurf prüfen und SHA-256-Prüfsummen erstellen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 packaging/release_assets.py prepare linux
+
+      - name: Herkunftsbescheinigung für die geprüften Dateien
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
-          subject-path: |
-            releases/*.deb
-            releases/*.AppImage
-            releases/*-${{ env.VERSION }}-linux-full.nupkg
-            releases/*-${{ env.VERSION }}-linux-delta.nupkg
-            releases/releases.linux.json
+          subject-path: verified-release/*
 
-      - name: Linux-Release veröffentlichen (eigenes Release, nie „Latest“)
+      - name: Prüfsummen hochladen, Entwurf erneut prüfen und veröffentlichen (nie „Latest“)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="linux-v$VERSION"
-          # Übrig gebliebenen Entwurf eines abgebrochenen Laufs entfernen; ein veröffentlichtes Release nie überschreiben
-          if draft=$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null); then
-            if [[ "$draft" == "true" ]]; then gh release delete "$tag" --yes; else echo "::error::$tag ist bereits veröffentlicht"; exit 1; fi
-          fi
-          # Entwurf mit den Velopack-Paketen anlegen, .deb + Prüfsummen dazu, dann veröffentlichen ohne „Latest“-Markierung
-          vpk upload github --repoUrl "${{ github.server_url }}/${{ github.repository }}" --token "$GH_TOKEN" -o releases \
-            --channel linux --tag "$tag" --releaseName "HostDeck $VERSION for Linux" --targetCommitish "${{ github.sha }}"
-          gh release upload "$tag" releases/*.deb releases/SHA256SUMS-linux.txt --clobber
-          gh release edit "$tag" --draft=false --latest=false
+          gh release upload "$tag" verified-release/SHA256SUMS-linux.txt
+          python3 packaging/release_assets.py verify linux
+          gh release edit "$tag" --draft=false --latest=false --notes-file release-notes.md
 
       - name: Unvollständigen Entwurf aufräumen
-        if: failure()
+        if: failure() && steps.draft.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="linux-v$VERSION"
-          if [[ -n "${VERSION:-}" ]] && [[ "$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null)" == "true" ]]; then
+          if gh release view "$tag" --json isDraft,targetCommitish,name | jq -e --arg sha "$GITHUB_SHA" --arg name "HostDeck $VERSION for Linux" \
+              '.isDraft and .targetCommitish == $sha and .name == $name' >/dev/null; then
             gh release delete "$tag" --yes
           fi

@@ -10,7 +10,9 @@
             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <ui:TitleBar Title="Multi-line paste" ShowMinimize="False" ShowMaximize="False" />
-        <TextBlock x:Name="Intro" Grid.Row="1" Margin="24,4,24,8" TextWrapping="Wrap" FontSize="14" />
+        <ScrollViewer Grid.Row="1" Margin="24,4,24,8" MaxHeight="150" VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="Intro" TextWrapping="Wrap" FontSize="14" />
+        </ScrollViewer>
         <!-- Ganzer Inhalt, scroll- und bearbeitbar: eingefügt wird, was hier steht -->
         <TextBox x:Name="Editor" Grid.Row="2" Margin="24,0,24,12" Padding="10,8" FontFamily="Cascadia Mono, Consolas" FontSize="12"
                  AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap" MinHeight="80" MaxHeight="320"

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace HostDeck.Presentation.Team;
 
-/// <summary>Team-weite Sicherungsregel – liegt als <c>policy.json</c> im Sicherungsordner neben der Team-Datei.</summary>
+/// <summary>Team-weite Sicherungsregel – liegt als <c>Bibliotheksname.xml.policy.json</c> im Sicherungsordner neben der Team-Datei.</summary>
 public sealed class TeamBackupPolicy
 {
     public bool Enabled { get; set; }
@@ -20,7 +20,7 @@ public sealed class TeamBackupPolicy
 /// Sicherungen der Team-Bibliothek im selben Ordner wie die Team-Datei:
 /// <code>
 /// HostDeck-Backups\
-///   policy.json                       (gilt für das ganze Team)
+///   confCons.xml.policy.json          (gilt für diese Bibliothek)
 ///   daily\   confCons_2026-11-22.xml   (+ confCons.hostdeck-snippets_2026-11-22.json)
 ///   weekly\  confCons_2026-W47.xml
 ///   monthly\ confCons_2026-11.xml
@@ -38,7 +38,10 @@ public static class TeamBackup
 
     public static TeamBackupPolicy ReadPolicy(string teamFile)
     {
-        var path = Path.Combine(FolderFor(teamFile), "policy.json");
+        var folder = FolderFor(teamFile);
+        var path = Path.Combine(folder, Path.GetFileName(teamFile) + ".policy.json");
+        // Bis zur ersten eigenen Änderung bleiben bisherige gemeinsame Regeln gültig.
+        if (!File.Exists(path)) path = Path.Combine(folder, "policy.json");
         try { return File.Exists(path) ? JsonSerializer.Deserialize<TeamBackupPolicy>(File.ReadAllText(path)) ?? new() : new(); }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return new(); }
     }
@@ -49,9 +52,8 @@ public static class TeamBackup
         Directory.CreateDirectory(folder);
         policy.ChangedUtc = DateTime.UtcNow;
         policy.ChangedBy = Environment.UserName;
-        var path = Path.Combine(folder, "policy.json");
-        File.WriteAllText(path + ".hostdeck-tmp", JsonSerializer.Serialize(policy, Json));
-        File.Move(path + ".hostdeck-tmp", path, overwrite: true);
+        var path = Path.Combine(folder, Path.GetFileName(teamFile) + ".policy.json");
+        ReplaceAtomically(path, JsonSerializer.SerializeToUtf8Bytes(policy, Json));
     }
 
     /// <summary>Tages-/Wochen-/Monatssicherung anlegen, falls für heute noch keine existiert; danach aufräumen.</summary>
@@ -82,9 +84,9 @@ public static class TeamBackup
                 var target = Path.Combine(folder, sub, $"{stem}_{stamp}.xml");
                 if (File.Exists(target) && !(force && sub == "daily")) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.WriteAllBytes(target, TeamLibraryFile.ReadShared(teamFile));
+                ReplaceAtomically(target, TeamLibraryFile.ReadShared(teamFile));
                 if (File.Exists(snippets))
-                    File.WriteAllBytes(Path.Combine(folder, sub, $"{Path.GetFileNameWithoutExtension(snippets)}_{stamp}.json"), TeamLibraryFile.ReadShared(snippets));
+                    ReplaceAtomically(Path.Combine(folder, sub, $"{Path.GetFileNameWithoutExtension(snippets)}_{stamp}.json"), TeamLibraryFile.ReadShared(snippets));
                 created = true;
             }
             ApplyRetention(folder, stem, policy);
@@ -99,6 +101,53 @@ public static class TeamBackup
 
     public const int MinVersions = 20, MaxVersions = 1000;
 
+    // Die alten Verzeichnisse bleiben lesbar. Niemals aus einem bloßen Präfix auf die
+    // Bibliothek schließen (z. B. Team.xml und Team_EU.xml im selben Sicherungsordner).
+    private static IEnumerable<string> OwnFiles(string dir, string stem, string period, string extension = ".xml")
+    {
+        if (!Directory.Exists(dir)) yield break;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var prefix = stem + "_";
+        foreach (var file in Directory.EnumerateFiles(dir))
+        {
+            var name = Path.GetFileName(file);
+            if (!name.StartsWith(prefix, comparison) || !name.EndsWith(extension, comparison)
+                || name.Length <= prefix.Length + extension.Length) continue;
+            var stamp = name[prefix.Length..^extension.Length];
+            if (ValidStamp(stamp, period)) yield return file;
+        }
+    }
+
+    private static bool ValidStamp(string stamp, string period)
+    {
+        static bool Date(string value, string format) =>
+            DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
+        if (period == "daily") return Date(stamp, "yyyy-MM-dd");
+        if (period == "monthly") return Date(stamp, "yyyy-MM");
+        if (period == "weekly")
+            return stamp.Length == 8 && stamp[4..6] == "-W"
+                && int.TryParse(stamp[..4], NumberStyles.None, CultureInfo.InvariantCulture, out var year) && year > 0
+                && int.TryParse(stamp[6..], NumberStyles.None, CultureInfo.InvariantCulture, out var week)
+                && week > 0 && week <= ISOWeek.GetWeeksInYear(year);
+
+        if (period != "versions" || stamp.Length < 17 || stamp[15] != '_' ||
+            !Date(stamp[..15], "yyyyMMdd-HHmmss")) return false;
+        var user = stamp[16..];
+        // Ein weiterer Versionsstempel deutet auf einen längeren Bibliotheksnamen hin.
+        for (var i = 0; i + 15 < user.Length; i++)
+            if ((i == 0 || user[i - 1] == '_') && user[i + 15] == '_' &&
+                Date(user.Substring(i, 15), "yyyyMMdd-HHmmss")) return false;
+        if (user.Length > 32)
+        {
+            var suffix = user.LastIndexOf('_');
+            if (suffix is < 1 or > 32 || !int.TryParse(user[(suffix + 1)..], NumberStyles.None,
+                CultureInfo.InvariantCulture, out var index) || index < 2) return false;
+            user = user[..suffix];
+        }
+        return user.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
+    }
+
     /// <summary>
     /// Nach einem erfolgreichen Speichern: aktuellen Stand der Datei als Version ablegen (beim ersten Mal zusätzlich den
     /// Stand davor). Liefert den Pfad der neuen Version oder null, wenn Versionen aus sind.
@@ -112,7 +161,7 @@ public static class TeamBackup
         var stem = Path.GetFileNameWithoutExtension(teamFile);
         var user = new string(Environment.UserName.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.').Take(32).ToArray());
         if (user.Length == 0) user = "user";
-        if (previous is { Length: > 0 } && !Directory.EnumerateFiles(dir, $"{stem}_*.xml").Any())
+        if (previous is { Length: > 0 } && !OwnFiles(dir, stem, "versions").Any())
             File.WriteAllBytes(Path.Combine(dir, $"{stem}_{now.AddSeconds(-1):yyyyMMdd-HHmmss}_before.xml"), previous);
         var target = Path.Combine(dir, $"{stem}_{now:yyyyMMdd-HHmmss}_{user}.xml");
         for (var i = 2; File.Exists(target); i++) target = Path.Combine(dir, $"{stem}_{now:yyyyMMdd-HHmmss}_{user}_{i}.xml");
@@ -124,7 +173,7 @@ public static class TeamBackup
     public static void ApplyVersionRetention(string dir, string stem, int keepDays, DateTime now)
     {
         // Dateinamen beginnen mit yyyyMMdd-HHmmss ⇒ lexikografisch = zeitlich sortiert
-        var files = Directory.EnumerateFiles(dir, $"{stem}_*.xml").OrderByDescending(f => Path.GetFileName(f), StringComparer.Ordinal).ToList();
+        var files = OwnFiles(dir, stem, "versions").OrderByDescending(f => Path.GetFileName(f), StringComparer.Ordinal).ToList();
         var cutoff = now.AddDays(-keepDays).ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         for (var i = 0; i < files.Count; i++)
         {
@@ -137,7 +186,7 @@ public static class TeamBackup
     public static int VersionCount(string teamFile)
     {
         var dir = Path.Combine(FolderFor(teamFile), "versions");
-        return Directory.Exists(dir) ? Directory.EnumerateFiles(dir, $"{Path.GetFileNameWithoutExtension(teamFile)}_*.xml").Count() : 0;
+        return OwnFiles(dir, Path.GetFileNameWithoutExtension(teamFile), "versions").Count();
     }
 
     /// <summary>Je Unterordner die neuesten N behalten (nur von HostDeck angelegte Dateien dieser Team-Datei).</summary>
@@ -148,7 +197,7 @@ public static class TeamBackup
             var dir = Path.Combine(folder, sub);
             if (!Directory.Exists(dir)) continue;
             // Datei-Stamps sortieren lexikografisch korrekt (yyyy-MM-dd, yyyy-Www, yyyy-MM)
-            var stamps = Directory.EnumerateFiles(dir, $"{stem}_*.xml")
+            var stamps = OwnFiles(dir, stem, sub)
                 .Select(f => Path.GetFileNameWithoutExtension(f)[(stem.Length + 1)..])
                 .OrderByDescending(s => s, StringComparer.Ordinal).ToList();
             foreach (var stamp in stamps.Skip(Math.Max(keep, 1))) // die neueste bleibt immer
@@ -163,7 +212,7 @@ public static class TeamBackup
     {
         var folder = FolderFor(teamFile);
         var stem = Path.GetFileNameWithoutExtension(teamFile);
-        int Count(string sub) => Directory.Exists(Path.Combine(folder, sub)) ? Directory.EnumerateFiles(Path.Combine(folder, sub), $"{stem}_*.xml").Count() : 0;
+        int Count(string sub) => OwnFiles(Path.Combine(folder, sub), stem, sub).Count();
         var policy = ReadPolicy(teamFile);
         var by = policy.ChangedBy is { } who ? $" Policy last changed by {who} ({policy.ChangedUtc?.ToLocalTime():g})." : "";
         return $"{VersionCount(teamFile)} saved version(s), {Count("daily")} daily, {Count("weekly")} weekly, {Count("monthly")} monthly backup(s) in {folder}.{by}";
@@ -191,11 +240,11 @@ public static class TeamBackup
             {
                 var dir = Path.Combine(folder, sub);
                 if (!Directory.Exists(dir)) continue;
-                foreach (var file in Directory.EnumerateFiles(dir, $"{stem}_*.xml").ToList())
+                foreach (var file in OwnFiles(dir, stem, sub).ToList())
                 {
                     try
                     {
-                        ReplaceAtomically(file, TeamLibraryFile.ReencryptContent(File.ReadAllBytes(file), oldPassword, newPassword, minKdfIterations));
+                        ReplaceAtomically(file, TeamLibraryFile.ReencryptContent(TeamLibraryFile.ReadShared(file), oldPassword, newPassword, minKdfIterations));
                         done++;
                     }
                     catch (Exception ex) when (ex is Import.MRemoteNG.ConfConsAuthenticationException or Import.MRemoteNG.ConfConsFormatException
@@ -204,14 +253,14 @@ public static class TeamBackup
                         failed.Add(Path.Combine(sub, Path.GetFileName(file)));
                     }
                 }
-                foreach (var file in Directory.EnumerateFiles(dir, $"{snippetStem}_*.json").ToList())
+                foreach (var file in OwnFiles(dir, snippetStem, sub, ".json").ToList())
                 {
                     try
                     {
                         TeamSnippetFile.Reencrypt(file, oldPassword, newPassword);
                         done++;
                     }
-                    catch (Exception ex) when (ex is TeamSnippetPasswordException or JsonException or TeamFileLockedException
+                    catch (Exception ex) when (ex is TeamSnippetPasswordException or JsonException or TeamFileLockedException or Import.MRemoteNG.ConfConsFormatException
                                                    or IOException or UnauthorizedAccessException)
                     {
                         failed.Add(Path.Combine(sub, Path.GetFileName(file)));
@@ -224,14 +273,13 @@ public static class TeamBackup
 
     private static void ReplaceAtomically(string path, byte[] content)
     {
-        var temp = path + ".hostdeck-tmp";
-        File.WriteAllBytes(temp, content);
-        try { File.Move(temp, path, overwrite: true); }
-        catch
+        var temp = path + $".{Guid.NewGuid():N}.hostdeck-tmp";
+        try
         {
-            TryDelete(temp);
-            throw;
+            File.WriteAllBytes(temp, content);
+            File.Move(temp, path, overwrite: true);
         }
+        finally { TryDelete(temp); }
     }
 
     private static void TryDelete(string path)

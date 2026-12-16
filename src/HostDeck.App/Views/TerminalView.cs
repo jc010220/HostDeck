@@ -57,7 +57,7 @@ public sealed class TerminalView : Border
     public static Action? MultiLinePasteConfirmationTurnedOff { get; set; }
 
     /// <summary>Multi-Exec aktiv (von der App gesetzt) – Einfügen ginge dann an alle markierten Sitzungen.</summary>
-    public static Func<bool> MultiExecActive { get; set; } = () => false;
+    public static Func<TerminalSessionViewModel?, string?> Recipients { get; set; } = _ => null;
 
     /// <summary>
     /// Einfügen. Aus dem Rechtsklick-Menü ist mehrzeiliger Text bereits eine bewusste Wahl ⇒ keine Rückfrage – außer bei
@@ -67,10 +67,11 @@ public sealed class TerminalView : Border
     {
         if (!Clipboard.ContainsText()) return;
         // Regeln gemeinsam mit der Linux-App (HostDeck.Presentation.Terminal.PastePolicy)
-        var multiExec = MultiExecActive();
+        var recipients = Recipients(_terminal);
+        var multiExec = recipients is not null;
         var decision = PastePolicy.Prepare(Clipboard.GetText(), multiExec, ConfirmMultiLinePaste());
-        var text = decision.NeedsConfirmation ? ConfirmPaste(decision, multiExec) : decision.Text;
-        if (text is not null) Post(new { t = "paste", d = text.Replace("\r\n", "\r") });
+        var text = decision.NeedsConfirmation ? ConfirmPaste(decision, recipients) : decision.Text;
+        if (text is not null && recipients == Recipients(_terminal)) Post(new { t = "paste", d = text.Replace("\r\n", "\r") });
     }
 
     /// <summary>Menü wie bei PuTTY/mRemoteNG – nur die nützlichen Einträge.</summary>
@@ -268,10 +269,10 @@ public sealed class TerminalView : Border
     /// Mehrzeiliges Einfügen führt jede Zeile sofort aus (auch versteckte Befehle aus kopierten Webseiten).
     /// Daher wie Windows Terminal nachfragen – bei Multi-Exec sogar für alle Server gleichzeitig.
     /// </summary>
-    private string? ConfirmPaste(PasteDecision decision, bool multiExec)
+    private string? ConfirmPaste(PasteDecision decision, string? recipients)
     {
-        var dialog = new PasteConfirmDialog(decision.LineCount, decision.DialogText.Replace("\n", System.Environment.NewLine),
-            decision.RemovedControlCharacters, multiExec, canSkip: !decision.Forced)
+        var dialog = new PasteConfirmDialog(PastePolicy.DialogIntro(decision, recipients is not null, recipients),
+            decision.DialogText.Replace("\n", System.Environment.NewLine), canSkip: !decision.Forced)
         {
             Owner = Window.GetWindow(this),
         };

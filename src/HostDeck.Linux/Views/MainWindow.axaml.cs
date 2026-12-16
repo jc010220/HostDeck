@@ -61,7 +61,7 @@ public partial class MainWindow : Window
         Controls.TerminalOptions.FontSize = viewModel.Settings.TerminalFontSize;
         Controls.TerminalOptions.RightClickMenu = () => viewModel.Settings.TerminalRightClickMenu;
         Controls.TerminalOptions.ConfirmMultiLinePaste = () => viewModel.Settings.ConfirmMultiLinePaste;
-        Controls.TerminalOptions.MultiExecActive = () => viewModel.IsMultiExecutionEnabled;
+        Controls.TerminalOptions.Recipients = viewModel.MultiExecRecipients;
         Controls.TerminalOptions.CtrlVPaste = () => viewModel.Settings.TerminalCtrlVPaste;
         Controls.TerminalOptions.MultiLinePasteConfirmationTurnedOff = () => { viewModel.Settings.ConfirmMultiLinePaste = false; viewModel.SaveSettings(); };
         Controls.TerminalOptions.FontSizeChanged = size => { viewModel.Settings.TerminalFontSize = (int)Math.Round(size); viewModel.SaveSettings(); };

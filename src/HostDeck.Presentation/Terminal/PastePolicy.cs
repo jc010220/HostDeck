@@ -79,7 +79,7 @@ public static class PastePolicy
         c == 0x1B ? "␛" : c < 0x20 && c != '\t' ? "^" + (char)(c + 64) : c == 0x7F ? "^?" : c is >= '\u0080' and <= '\u009F' ? $"<{(int)c:X2}>" : c.ToString()).ToArray());
 
     /// <summary>Einleitungstext des Bestätigungsdialogs (identisch auf allen Plattformen).</summary>
-    public static string DialogIntro(PasteDecision decision, bool multiExecActive)
+    public static string DialogIntro(PasteDecision decision, bool multiExecActive, string? recipients = null)
     {
         var intro = decision.LineCount > 1 ? $"You are pasting {decision.LineCount} lines. Each line is executed immediately"
             : ContainsLineBreak(decision.Text) ? "You are pasting a command that ends with a line break – it is executed immediately"
@@ -88,6 +88,6 @@ public static class PastePolicy
         intro += ". You can check and edit the text below:";
         if (decision.RemovedControlCharacters is not null)
             intro += $"\n\nHidden control characters were removed ({decision.RemovedControlCharacters}). They act like key presses – e.g. ^O runs the line in bash.";
-        return intro;
+        return multiExecActive && recipients is not null ? intro + "\n\n" + recipients : intro;
     }
 }

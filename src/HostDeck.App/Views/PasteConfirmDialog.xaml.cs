@@ -9,14 +9,9 @@ namespace HostDeck.App.Views;
 /// </summary>
 public partial class PasteConfirmDialog : FluentWindow
 {
-    public PasteConfirmDialog(int lineCount, string text, string? removedControlCharacters = null, bool multiExec = false, bool canSkip = true)
+    public PasteConfirmDialog(string intro, string text, bool canSkip)
     {
         InitializeComponent();
-        var intro = lineCount > 1 ? $"You are pasting {lineCount} lines. Each line is executed immediately" : "You are pasting text";
-        if (multiExec) intro += " – on ALL sessions receiving multi-exec input";
-        intro += ". You can check and edit the text below:";
-        if (removedControlCharacters is not null)
-            intro += $"\n\nHidden control characters were removed ({removedControlCharacters}). They act like key presses – e.g. ^O runs the line in bash.";
         Intro.Text = intro;
         Editor.Text = text;
         // Sicherheitsrelevante Fälle lassen sich nicht abschalten

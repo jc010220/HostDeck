@@ -7,7 +7,9 @@
     <StackPanel Margin="0,0,0,20">
         <ui:TitleBar x:Name="TitleBar" ShowMinimize="False" ShowMaximize="False" />
         <StackPanel Margin="24,4,24,0">
-            <TextBlock x:Name="Message" TextWrapping="Wrap" Margin="0,0,0,8" />
+            <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8">
+                <TextBlock x:Name="Message" TextWrapping="Wrap" />
+            </ScrollViewer>
             <ComboBox x:Name="Options" Margin="0,0,0,12" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <ui:Button Content="Cancel" IsCancel="True" MinWidth="96" Margin="0,0,8,0" />

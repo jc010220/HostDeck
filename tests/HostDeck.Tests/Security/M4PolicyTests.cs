@@ -60,11 +60,66 @@ public sealed class M4PolicyTests : IDisposable
     [InlineData("""{ "BlockedProtocols": [1] }""")]                // numbers are ambiguous
     [InlineData("""{ "MaxAutoLockMinutes": 0 }""")]
     [InlineData("""not json""")]
+    [InlineData("""null""")]
+    [InlineData("""{ "BlockedProtocols": null }""")]
+    [InlineData("""{ "BlockedProtocols": [null] }""")]
+    [InlineData("""{ "DisablePasswordExport": true, "DisablePasswordExport": false }""")]
     public void M4_invalid_policy_file_is_reported_and_not_half_applied(string json)
     {
         var result = SecurityPolicy.Load(WritePolicy(json));
         Assert.NotNull(result.Error);
         Assert.True(result.Policy.IsEmpty);
+    }
+
+    [Fact]
+    public void Repeated_invalid_reloads_keep_the_previous_valid_rules_for_the_same_file_only()
+    {
+        var path = WritePolicy("""{ "BlockedProtocols": ["Telnet"], "DisablePasswordExport": true }""");
+        var valid = SecurityPolicy.LoadWithFallback(path, null);
+        WritePolicy("""{ "BlockedProtocols": null, "DisablePasswordExport": false }""");
+        var broken = SecurityPolicy.LoadWithFallback(path, valid);
+        Assert.NotNull(broken.Error);
+        Assert.Contains("last valid policy", broken.Warning);
+        Assert.True(broken.Policy.DisablePasswordExport);
+        Assert.NotNull(broken.Policy.BlockReason(ProtocolKind.Telnet));
+        WritePolicy("invalid");
+        Assert.Same(valid.Policy, SecurityPolicy.LoadWithFallback(path, broken).Policy);
+
+        var different = Path.Combine(_dir, "other.json");
+        File.WriteAllText(different, "null");
+        Assert.Contains("No machine policy", SecurityPolicy.LoadWithFallback(different, broken).Warning);
+        WritePolicy("""{ "AutoUpdate": true }""");
+        var repaired = SecurityPolicy.LoadWithFallback(path, broken);
+        Assert.Null(repaired.Warning);
+        Assert.True(repaired.Policy.AutoUpdate);
+        Assert.False(repaired.Policy.DisablePasswordExport);
+    }
+
+    [Fact]
+    public void Invalid_startup_policy_can_use_an_admin_backup_but_removal_disables_the_policy()
+    {
+        var path = WritePolicy("invalid");
+        var copy = Path.Combine(_dir, "policy.last-good.json");
+        File.WriteAllText(copy, """{ "DisableSessionLogging": true }""");
+        var backup = SecurityPolicy.LoadWithFallback(path, null);
+        Assert.True(backup.Policy.DisableSessionLogging);
+        Assert.Contains(copy, backup.Warning);
+        File.WriteAllText(copy, "null");
+        var invalid = SecurityPolicy.LoadWithFallback(path, null);
+        Assert.True(invalid.Policy.IsEmpty);
+        Assert.Contains("backup policy is invalid", invalid.Warning);
+        File.Delete(path);
+        var removed = SecurityPolicy.LoadWithFallback(path, backup);
+        Assert.True(removed.Policy.IsEmpty);
+        Assert.Null(removed.Warning);
+    }
+
+    [Fact]
+    public void An_unreadable_policy_is_not_reported_as_missing()
+    {
+        var result = SecurityPolicy.Load(_dir);
+        Assert.Equal(_dir, result.Path);
+        Assert.NotNull(result.Warning);
     }
 
     // ---- protocols --------------------------------------------------------------------------------

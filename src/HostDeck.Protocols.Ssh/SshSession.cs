@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 
@@ -71,7 +72,7 @@ internal static class SshConnectionFactory
     }
 
     internal static bool IsPasswordPrompt(string request) =>
-        KeyboardInteractiveResponder.Classify(request, echoed: true) == KeyboardInteractivePromptKind.Password;
+        KeyboardInteractiveResponder.Classify(request, echoed: false) == KeyboardInteractivePromptKind.Password;
 
     /// <summary>
     /// Host-Key prüfen: bekannt ⇒ ok; sonst Callback (blockierend, Verbindungsaufbau läuft nicht im UI-Thread).
@@ -391,31 +392,26 @@ internal sealed class KeyboardInteractiveResponder(string? storedPassword, Func<
 
     private static readonly string[] OneTimeMarkers =
     [
-        "verification", "verify", "code", "otp", "one-time", "one time", "onetime", "token", "passcode", "pin",
+        "verification", "verify", "code", "otp", "totp", "hotp", "one-time", "one time", "onetime", "token", "passcode", "pin",
         "2fa", "two-factor", "two factor", "second factor", "mfa", "multi-factor", "authenticator", "duo", "yubikey",
         "push", "challenge", "response", "einmal", "bestätigungs", "sicherheitsschlüssel", "prüfcode",
     ];
 
-    private static readonly string[] ChangeMarkers =
-    [
-        "new password", "new passw", "retype", "re-enter", "reenter", "confirm", "again", "repeat", "current password",
-        "old password", "expired", "neues passwort", "neues kennwort", "wiederholen", "bestätigen", "altes passwort",
-        "aktuelles passwort", "abgelaufen",
-    ];
+    // Nur bekannte, vollständige Passwortfragen. Zusätzliche Anweisungen oder unbekannte
+    // Kombinationen (etwa Passwort und ein zweiter Faktor) müssen vom Benutzer beantwortet werden.
+    private static readonly Regex PasswordPrompt = new(
+        @"\A(?:\([\w.\\-]+@[\w.-]+\) +|[\w.\\-]+@[\w.-]+'s +)?" +
+        @"(?:(?:enter (?:your )?)?password|passwort|kennwort|mot de passe|contraseña|senha|wachtwoord|lösenord|" +
+        @"hasło|haslo|пароль|parola|salasana|adgangskode|jelszó|heslo|密码|密碼|パスワード|비밀번호)" +
+        @"(?: (?:for|für) [\w.\\-]+(?:@[\w.-]+)?)? *[:：]?\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
-    private static readonly string[] PasswordWords =
-    [
-        "passw", "kennwort", "mot de passe", "contraseña", "senha", "wachtwoord", "lösenord", "hasło", "haslo",
-        "пароль", "parola", "salasana", "adgangskode", "jelszó", "heslo", "密码", "密碼", "パスワード", "비밀번호",
-    ];
-
-    /// <summary>Ordnet eine Server-Frage ein; im Zweifel <see cref="KeyboardInteractivePromptKind.Other"/>.</summary>
+    /// <summary>Ordnet eine Server-Frage ein. Im Zweifel <see cref="KeyboardInteractivePromptKind.Other"/>.</summary>
     internal static KeyboardInteractivePromptKind Classify(string? request, bool echoed)
     {
-        var text = (request ?? "").ToLowerInvariant();
+        var text = (request ?? "").Trim().ToLowerInvariant();
         if (OneTimeMarkers.Any(m => ContainsWord(text, m))) return KeyboardInteractivePromptKind.OneTimeCode;
-        if (!PasswordWords.Any(text.Contains)) return KeyboardInteractivePromptKind.Other;
-        if (ChangeMarkers.Any(text.Contains)) return KeyboardInteractivePromptKind.Other;
+        if (echoed || !PasswordPrompt.IsMatch(text)) return KeyboardInteractivePromptKind.Other;
         return KeyboardInteractivePromptKind.Password;
     }
 

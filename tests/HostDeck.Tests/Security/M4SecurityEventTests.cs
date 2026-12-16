@@ -160,6 +160,24 @@ public sealed class M4SecurityEventTests : IDisposable
         Assert.Contains("not a security boundary", policy.Detail);
     }
 
+    [Theory]
+    [InlineData(SessionLockSupport.Available, SecurityCheckStatus.Ok)]
+    [InlineData(SessionLockSupport.Checking, SecurityCheckStatus.Info)]
+    [InlineData(SessionLockSupport.SuspendOnly, SecurityCheckStatus.Warning)]
+    [InlineData(SessionLockSupport.Unavailable, SecurityCheckStatus.Warning)]
+    public void Session_lock_overview_uses_runtime_support_when_requested(SessionLockSupport state, SecurityCheckStatus expected)
+    {
+        var (vm, _, _, _) = Create();
+        vm.GetSessionLockSupport = () => state;
+        SecurityCheck Check() => vm.BuildSecurityOverview().Single(c => c.Area == "Lock with the computer");
+        vm.Settings.LockWithWindows = true;
+        Assert.Equal(expected, Check().Status);
+        state = SessionLockSupport.Unavailable;
+        Assert.Equal(SecurityCheckStatus.Warning, Check().Status);
+        vm.Settings.LockWithWindows = false;
+        Assert.Equal(SecurityCheckStatus.Info, Check().Status);
+    }
+
     [Fact]
     public void M4_overview_with_good_settings_has_no_warnings()
     {

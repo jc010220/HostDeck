@@ -110,6 +110,7 @@ public sealed partial class SnippetsViewModel : ObservableObject
 
     /// <summary>Vor dem Ausführen eines geteilten Snippets: false = nicht senden (von MainViewModel gesetzt).</summary>
     public Func<Snippet, bool>? ConfirmTeamSnippet { get; set; }
+    internal Func<string?>? Recipients { get; set; }
 
     /// <summary>Team-Snippets durch den aktuellen Stand ersetzen (nach dem Lesen der Team-Datei).</summary>
     public void SetTeamSnippets(IEnumerable<Snippet> team, bool available, bool readOnly)
@@ -167,9 +168,12 @@ public sealed partial class SnippetsViewModel : ObservableObject
     {
         if (snippet is null) return;
         // Geteilte Snippets können von anderen geändert werden ⇒ neuen bzw. geänderten Befehl vor dem ersten Ausführen zeigen
+        var recipients = Recipients?.Invoke();
+        var command = snippet.Command;
+        var execute = snippet.Execute;
         if (snippet.IsTeam && ConfirmTeamSnippet is { } confirm && !confirm(snippet)) return;
-        var text = ResolvePlaceholders(snippet.Command);
-        if (text is null) return; // abgebrochen
+        var text = ResolvePlaceholders(command);
+        if (text is null || recipients != Recipients?.Invoke() || command != snippet.Command || execute != snippet.Execute) return;
         text = text.Replace("\r\n", "\r").Replace('\n', '\r');
         if (snippet.Execute && !text.EndsWith('\r')) text += "\r";
         _send(text);

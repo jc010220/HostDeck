@@ -10,10 +10,9 @@
             <Setter Property="Margin" Value="0,10,0,4" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
+        <!-- Nur Ja/Nein: die Häkchen zeigen den wirksamen Wert (eigen oder geerbt), einen dritten Zustand gibt es nicht -->
         <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-            <Setter Property="IsThreeState" Value="True" />
             <Setter Property="Margin" Value="0,6,0,0" />
-            <Setter Property="ToolTip" Value="Three states: on / off / ■ inherited" />
         </Style>
     </ui:FluentWindow.Resources>
     <DockPanel>
@@ -121,7 +120,7 @@
                         <TextBlock Style="{StaticResource Label}" Text="Domain" />
                         <ui:TextBox Text="{Binding Domain, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding DomainPlaceholder}" />
                         <TextBlock Style="{StaticResource Label}" Text="Password" />
-                        <CheckBox Content="Inherit password from folder" IsThreeState="False" IsChecked="{Binding InheritPassword}" Margin="0,0,0,6" />
+                        <CheckBox Content="Inherit password from folder" IsChecked="{Binding InheritPassword}" Margin="0,0,0,6" />
                         <PasswordBox x:Name="PasswordInput" IsEnabled="{Binding InheritPassword, Converter={StaticResource InverseBool}}" />
                         <CheckBox Content="Delete stored password" IsChecked="{Binding ClearPassword}" Margin="0,6,0,0"
                                   Visibility="{Binding CanClearPassword, Converter={StaticResource BoolToVisibility}}" />

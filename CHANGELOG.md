@@ -18,6 +18,10 @@
   for the team and is not written to the library file – it stays only with you, also after syncing and on read-only
   libraries. Favorites that already are in the file (e.g. set in mRemoteNG) are taken over once when you connect and
   stay in the file for the others.
+- **Windows – checkboxes in the properties dialog** (favorite, NLA, clipboard, …) only have on/off again. A click could
+  set them to "–", which looked like a third state but kept the previous value.
+- **Windows – tree:** row containers are no longer recycled. Recycling could leave a stale row behind after moving
+  entries between levels (an entry shown twice or at the wrong level).
 - **Drag & drop in the tree:** the insertion line is always drawn in the middle between the two rows it stands for.
   Before, the same gap showed the line either at the top of the lower row or at the bottom of the upper row, depending
   on which half the mouse was over.

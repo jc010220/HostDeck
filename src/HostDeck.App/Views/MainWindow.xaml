@@ -202,7 +202,9 @@
                               PreviewMouseRightButtonDown="OnTreeRightClick" ContextMenuOpening="OnTreeContextMenuOpening"
                               PreviewMouseLeftButtonDown="OnTreePreviewLeftClick" PreviewMouseLeftButtonUp="OnTreePreviewLeftUp"
                               Background="Transparent" BorderThickness="0"
-                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Standard">
+                        <!-- Kein „Recycling“: Wiederverwendete Zeilen-Container hinterlassen beim Verschieben zwischen Ebenen
+                             Leichen (Eintrag doppelt bzw. auf falscher Ebene angezeigt). Virtualisierung selbst bleibt an. -->
                         <TreeView.ItemContainerStyle>
                             <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
                                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />

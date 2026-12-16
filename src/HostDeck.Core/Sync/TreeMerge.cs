@@ -42,11 +42,27 @@ public static class TreeMerge
 {
     private static readonly JsonSerializerOptions FingerprintJson = new() { WriteIndented = false };
 
-    /// <summary>Prüfsumme über alle synchronisierten Felder (ohne UI-Zustand und persönliche Zuordnungen).</summary>
-    public static string Fingerprint(TreeNode node)
+    /// <summary>
+    /// Prüfsumme über alle synchronisierten Felder – ohne UI-Zustand und Persönliches (Vault-Zuordnung, Favorit).
+    /// </summary>
+    public static string Fingerprint(TreeNode node) => Fingerprint(node, favorite: null, legacy: false);
+
+    /// <summary>
+    /// Stimmt der Inhalt von <paramref name="node"/> mit einer gespeicherten Prüfsumme überein? Ältere Versionen haben den
+    /// Favoriten mitgerechnet – solche Stände gelten als gleich, wenn sich höchstens der (jetzt persönliche) Favorit unterscheidet.
+    /// </summary>
+    public static bool SameContent(TreeNode node, string fingerprint, string stored) =>
+        fingerprint == stored
+        || Fingerprint(node, node.Settings.Favorite, legacy: true) == stored
+        || Fingerprint(node, null, legacy: true) == stored
+        || Fingerprint(node, true, legacy: true) == stored
+        || Fingerprint(node, false, legacy: true) == stored;
+
+    private static string Fingerprint(TreeNode node, bool? favorite, bool legacy)
     {
         var settings = node.Settings.Clone();
         settings.CredentialId = null;
+        settings.Favorite = legacy ? favorite : null;   // persönlich: nie Teil des gemeinsamen Stands
         var sb = new StringBuilder();
         sb.Append(node is FolderNode ? 'F' : 'C').Append('\u001f')
           .Append(node.Name).Append('\u001f')
@@ -64,8 +80,10 @@ public static class TreeMerge
     /// <summary>Anzahl lokaler Änderungen gegenüber der Basis (für die Anzeige „N nicht synchronisiert“).</summary>
     public static int CountChanges(IEnumerable<TreeNode> mine, IReadOnlyDictionary<Guid, BaseEntry> baseline)
     {
-        var current = Snapshot(mine);
-        return Changes(current, baseline).Count + baseline.Keys.Count(id => !current.ContainsKey(id));
+        var index = Index(mine);
+        var current = index.ToDictionary(kv => kv.Key, kv => kv.Value.Base);
+        return Changes(current, baseline, index.ToDictionary(kv => kv.Key, kv => kv.Value.Node)).Count
+               + baseline.Keys.Count(id => !current.ContainsKey(id));
     }
 
     public enum ChangeKind { New, Changed, Moved }
@@ -74,13 +92,17 @@ public static class TreeMerge
     /// Neue, geänderte (Inhalt oder Ordner) und umsortierte Einträge gegenüber der Basis; gelöschte sind die Basis-Ids,
     /// die in <paramref name="current"/> fehlen. Umsortiert = innerhalb desselben Ordners gegen andere Einträge verschoben.
     /// </summary>
-    public static Dictionary<Guid, ChangeKind> Changes(IReadOnlyDictionary<Guid, BaseEntry> current, IReadOnlyDictionary<Guid, BaseEntry> baseline)
+    public static Dictionary<Guid, ChangeKind> Changes(IReadOnlyDictionary<Guid, BaseEntry> current, IReadOnlyDictionary<Guid, BaseEntry> baseline,
+        IReadOnlyDictionary<Guid, TreeNode>? nodes = null)
     {
         var result = new Dictionary<Guid, ChangeKind>();
         foreach (var (id, entry) in current)
         {
             if (!baseline.TryGetValue(id, out var b)) result[id] = ChangeKind.New;
-            else if (b.ParentId != entry.ParentId || b.Fingerprint != entry.Fingerprint) result[id] = ChangeKind.Changed;
+            else if (b.ParentId != entry.ParentId) result[id] = ChangeKind.Changed;
+            else if (b.Fingerprint != entry.Fingerprint
+                     && (nodes?.GetValueOrDefault(id) is not { } node || !SameContent(node, entry.Fingerprint, b.Fingerprint)))
+                result[id] = ChangeKind.Changed;
         }
         foreach (var id in Reordered(baseline, current)) result.TryAdd(id, ChangeKind.Moved);
         return result;
@@ -202,7 +224,7 @@ public static class TreeMerge
 
         static bool Matches(Entry? entry, BaseEntry? original) => entry is null
             ? original is null
-            : original is not null && entry.Fingerprint == original.Fingerprint && entry.ParentId == original.ParentId;
+            : original is not null && entry.ParentId == original.ParentId && SameContent(entry.Node, entry.Fingerprint, original.Fingerprint);
 
         void FindDeletedFolders(Dictionary<Guid, Entry> side, Dictionary<Guid, Entry> other, string description)
         {
@@ -352,8 +374,22 @@ public static class TreeMerge
         {
             if (!byId.TryGetValue(node.Id, out var s)) continue;
             node.Settings.CredentialId = s.Node.Settings.CredentialId;
+            node.Settings.Favorite = s.Node.Settings.Favorite;
             if (node is FolderNode f && s.Node is FolderNode sf) f.IsExpanded = sf.IsExpanded;
         }
+        return result;
+    }
+
+    /// <summary>
+    /// Stand zum Schreiben in die gemeinsame Datei: Kopien von <paramref name="merged"/>, aber der Favorit ist persönlich und
+    /// bleibt so, wie er in der Datei steht (<paramref name="file"/>); neue Einträge bekommen keinen (erben).
+    /// </summary>
+    public static List<TreeNode> ForFile(IEnumerable<TreeNode> merged, IEnumerable<TreeNode> file)
+    {
+        var inFile = Index(file);
+        var result = merged.Select(n => CopyWithIds(n, includePersonal: true)).ToList();
+        foreach (var (node, _) in Flatten(result))
+            node.Settings.Favorite = inFile.TryGetValue(node.Id, out var f) ? f.Node.Settings.Favorite : null;
         return result;
     }
 
@@ -384,8 +420,9 @@ public static class TreeMerge
     private static TreeNode CopyNode(Pick pick)
     {
         var copy = CopyShallow(pick.Source.Node);
-        // Persönliches bleibt lokal: Zugangsdaten-Zuordnung und Aufklapp-Zustand
+        // Persönliches bleibt lokal: Zugangsdaten-Zuordnung, Favorit und Aufklapp-Zustand (neue Einträge: Favorit aus der Datei)
         copy.Settings.CredentialId = pick.Local?.Node.Settings.CredentialId;
+        if (pick.Local is { } local) copy.Settings.Favorite = local.Node.Settings.Favorite;
         if (copy is FolderNode f && pick.Local?.Node is FolderNode lf) f.IsExpanded = lf.IsExpanded;
         return copy;
     }

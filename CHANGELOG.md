@@ -14,6 +14,10 @@
 - **Choosing vault credentials for a connection** removes the connection's own username, domain and password – the vault
   entry takes precedence anyway, so they would only be left behind unused. Selecting "(none)" again before saving brings
   them back. In shared libraries the fields stay, because they belong to the whole team.
+- **Favorites in shared libraries are personal:** marking an entry (or folder) as favorite no longer counts as a change
+  for the team and is not written to the library file – it stays only with you, also after syncing and on read-only
+  libraries. Favorites that already are in the file (e.g. set in mRemoteNG) are taken over once when you connect and
+  stay in the file for the others.
 - **Drag & drop in the tree:** the insertion line is always drawn in the middle between the two rows it stands for.
   Before, the same gap showed the line either at the top of the lower row or at the bottom of the upper row, depending
   on which half the mouse was over.

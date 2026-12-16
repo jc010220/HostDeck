@@ -384,7 +384,7 @@ public sealed partial class MainViewModel
             }
 
             var tree = SessionTree.Tree;
-            var personal = new Dictionary<Guid, Guid?>();
+            var personal = new Dictionary<Guid, (Guid? Credential, bool? Favorite)>(); // persönlich: Vault-Zuordnung, Favorit
             var existing = ContainerOf(target);
             var teamIds = Flatten(snapshot.Children).Select(n => n.Id).ToHashSet();
 
@@ -401,7 +401,7 @@ public sealed partial class MainViewModel
 
             if (existing is not null)
             {
-                foreach (var node in existing.Descendants()) personal[node.Id] = node.Settings.CredentialId;
+                foreach (var node in existing.Descendants()) personal[node.Id] = (node.Settings.CredentialId, node.Settings.Favorite);
                 tree.Root.Remove(existing);
             }
 
@@ -420,7 +420,7 @@ public sealed partial class MainViewModel
                 }
                 try { AppLog.Info($"Backup before library setup: {_store.Backup(BackupDirectory)}"); }
                 catch (Exception ex) { AppLog.Error("Backup before library setup", ex); }
-                foreach (var node in duplicates) personal.TryAdd(node.Id, node.Settings.CredentialId);
+                foreach (var node in duplicates) personal.TryAdd(node.Id, (node.Settings.CredentialId, node.Settings.Favorite));
                 foreach (var node in duplicates.Where(d => !duplicates.Any(o => o != d && d.Ancestors().Contains(o))))
                     node.Parent?.Remove(node);
             }
@@ -432,7 +432,7 @@ public sealed partial class MainViewModel
             tree.Root.Insert(existing is not null && target.IsPrimary ? 0 : position, container);
             foreach (var child in snapshot.Children) container.Add(child);
             foreach (var node in container.Descendants())
-                if (personal.TryGetValue(node.Id, out var credential)) node.Settings.CredentialId = credential;
+                if (personal.TryGetValue(node.Id, out var own)) (node.Settings.CredentialId, node.Settings.Favorite) = own;
 
             if (target.IsPrimary)
             {
@@ -1008,8 +1008,10 @@ public sealed partial class MainViewModel
                             : remote.Info with { KdfIterations = Math.Max(remote.Info.KdfIterations ?? 1000, TeamKdfIterations) };
                         var password = newPassword ?? remote.Password;
                         var merged = children;
+                        // Favoriten sind persönlich: in die Datei kommt ihr dortiger Stand, nicht der eigene
+                        var toFile = TreeMerge.ForFile(merged, remote.Children);
                         byte[]? previous = null;
-                        (newHash, var written) = await Io(() => TeamLibraryFile.Write(path, merged, format, password, remote.Hash, c => { previous = c; BackupTeamFile(lib, c); }));
+                        (newHash, var written) = await Io(() => TeamLibraryFile.Write(path, toFile, format, password, remote.Hash, c => { previous = c; BackupTeamFile(lib, c); }));
                         _ = SaveTeamVersionAsync(path, previous);
                         children = TreeMerge.WithPersonalFrom(written, merged);
                         newBase = TreeMerge.Snapshot(children);
@@ -1135,7 +1137,7 @@ public sealed partial class MainViewModel
         var (baseline, _) = LoadTeamBase(lib);
         var current = TreeMerge.Snapshot(container.Children);
         var nodes = container.Descendants().ToDictionary(n => n.Id);
-        var changed = TreeMerge.Changes(current, baseline)
+        var changed = TreeMerge.Changes(current, baseline, nodes)
             .Select(kv => kv.Value switch { TreeMerge.ChangeKind.New => "new: ", TreeMerge.ChangeKind.Moved => "moved: ", _ => "changed: " } + nodes[kv.Key].Name)
             .ToList();
         var deleted = baseline.Keys.Count(id => !current.ContainsKey(id));

@@ -283,9 +283,14 @@ local encrypted DB: team subtree (offline copy) + base (fingerprints of last syn
   A background pull retains the local state and prior base for each conflict, including the affected folder subtree.
   A save requires an explicit choice for the library's conflicts. Cancelling, locking or suppressing the dialog defers the save.
   Parent changes are merged and move cycles fall back to the file's version.
-  Order follows the file, locally added entries are placed after their local predecessor.
-* **Personal data never syncs:** `CredentialId` (vault assignment, e.g. personal RADIUS logins) and expand state are excluded from
-  fingerprints and stripped before writing. The vault itself is never written to the team file.
+  Order follows the file, locally added entries are placed after their local predecessor. A folder that was reordered
+  only locally keeps the local order (the base stores each entry's position; "moved" = not part of the longest unchanged
+  sequence). If both sides reordered the same folder, the file's order wins.
+* **Personal data never syncs:** `CredentialId` (vault assignment, e.g. personal RADIUS logins), the favorite flag and expand
+  state are excluded from fingerprints. The vault assignment is stripped before writing; for favorites the file keeps its
+  own value (`TreeMerge.ForFile`), new entries get none. The vault itself is never written to the team file. Bases saved by
+  older versions still contain the favorite in their fingerprints; `TreeMerge.SameContent` accepts them if only the
+  favorite differs.
 * **Safe writing (`TeamLibraryFile`):** lock file `*.hostdeck-lock` (stale after 2 min), re-read and hash comparison right before
   writing (changed ⇒ merge again), write to a temp file and replace atomically. The previous content is stored as an encrypted
   document in the local database (ring of 10). After writing, the written content is re-imported and used as the new base, so

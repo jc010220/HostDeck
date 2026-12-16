@@ -137,6 +137,16 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     {
         foreach (var name in CopyOrder.Where(_touched.Contains))
         {
+            // Durch die Vault-Wahl automatisch geleerte Felder nicht übertragen: Das Ziel entscheidet selbst (Team-Einträge
+            // behalten ihre gemeinsamen Felder) – übernommen wird nur, was der Benutzer danach selbst eingetragen hat.
+            if (_beforeVault is not null && name is nameof(Username) or nameof(Domain) or nameof(InheritPassword) or nameof(ClearPassword)
+                && Equals(typeof(ConnectionEditorViewModel).GetProperty(name)!.GetValue(this), name switch
+                {
+                    nameof(InheritPassword) => (object)true,
+                    nameof(ClearPassword) => false,
+                    _ => "",
+                }))
+                continue;
             var property = typeof(ConnectionEditorViewModel).GetProperty(name)!;
             var value = property.GetValue(this);
             if (Equals(value, _initial[name])) continue; // geändert und wieder zurückgestellt ⇒ nichts übernehmen
@@ -273,6 +283,53 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     public string? NewPassword { get; set; }
     public bool HasOwnPassword { get; }
     [ObservableProperty] private bool _inheritPassword;
+    /// <summary>
+    /// Eintrag einer Team-Bibliothek: Benutzer/Passwort stehen in der gemeinsamen Datei, die Vault-Zuordnung ist persönlich.
+    /// Dann werden eigene Felder bei der Wahl eines Vault-Eintrags nicht geleert – sonst wäre das Login für alle weg.
+    /// </summary>
+    public bool IsSharedLibraryEntry { get; init; }
+
+    /// <summary>Hinweis nach der Wahl eines Vault-Eintrags (was mit den eigenen Feldern passiert ist).</summary>
+    [ObservableProperty] private string? _credentialNotice;
+    public bool HasCredentialNotice => CredentialNotice is not null;
+    partial void OnCredentialNoticeChanged(string? value) => OnPropertyChanged(nameof(HasCredentialNotice));
+
+    private (string Username, string Domain, bool InheritPassword, bool ClearPassword, string? NewPassword)? _beforeVault;
+
+    /// <summary>
+    /// Vault-Eintrag gewählt ⇒ eigene Felder am selben Eintrag wären ohnehin wirkungslos (der Vault hat Vorrang): leeren,
+    /// damit kein altes Passwort liegen bleibt. Zurück auf „(none)“ vor dem Speichern stellt sie wieder her.
+    /// </summary>
+    partial void OnCredentialChanged(CredentialOption value)
+    {
+        if (value.Id is null)
+        {
+            if (_beforeVault is { } before)
+            {
+                (Username, Domain, InheritPassword, ClearPassword, NewPassword) = before;
+                _beforeVault = null;
+            }
+            CredentialNotice = null;
+            return;
+        }
+        var hasOwn = Username.Trim().Length > 0 || Domain.Trim().Length > 0 || (!InheritPassword && HasOwnPassword)
+                     || !string.IsNullOrEmpty(NewPassword) || _beforeVault is not null;
+        if (!hasOwn) { CredentialNotice = null; return; }
+        if (IsSharedLibraryEntry)
+        {
+            CredentialNotice = "Your vault entry is used for you. The username/password stored in the shared library stay for the others.";
+            return;
+        }
+        _beforeVault ??= (Username, Domain, InheritPassword, ClearPassword, NewPassword);
+        Username = "";
+        Domain = "";
+        InheritPassword = true;
+        ClearPassword = false;
+        NewPassword = null;
+        CredentialNotice = "The username, domain and password of this entry were removed – the vault entry is used instead. " +
+                           "Select “(none)” again to get them back.";
+    }
+
     public string CredentialHint => IsFolder
         ? "Applies to all connections in this folder that have no login of their own (e.g. your RADIUS login for all switches). Without a login, HostDeck asks when connecting."
         : "A vault entry takes precedence over the fields below. Without any login, HostDeck asks when connecting.";

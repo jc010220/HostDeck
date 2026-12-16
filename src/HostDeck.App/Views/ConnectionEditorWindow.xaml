@@ -113,6 +113,8 @@
                         <ComboBox ItemsSource="{Binding CredentialOptions}" SelectedItem="{Binding Credential}" />
                         <TextBlock Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                    Text="{Binding CredentialHint}" />
+                        <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding CredentialNotice}" Visibility="{Binding HasCredentialNotice, Converter={StaticResource BoolToVisibility}}" />
                         <StackPanel Visibility="{Binding IsConnection, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Style="{StaticResource Label}" Text="Username" />
                         <ui:TextBox Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding UsernamePlaceholder}" />

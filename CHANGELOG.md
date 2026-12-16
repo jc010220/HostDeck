@@ -5,6 +5,15 @@
 - **Updates:** when the update server cannot be reached (no network, DNS, VPN or proxy), the message now says so. The
   hint about a missing access token only appears when GitHub actually refuses access (401/403/404) and no token is
   stored – the default HostDeck repository is public and needs no token.
+- **Shared libraries:** moving entries up or down inside a folder now counts as an unsaved change, is saved with Ctrl+S
+  and reaches the others. Before, the order was neither counted nor saved and the next sync quietly put the file's order
+  back. If you and someone else reorder the same folder, the file's order is kept (with a note) – no conflict dialog.
+- **Credential manager:** after **Save entry** the list shows the new name right away (and sorts it in), with a short
+  "Saved" confirmation. Without a selected entry – for example after **Clean up** – a hint is shown instead of an empty
+  input form, and cleaning up no longer opens another entry by itself.
+- **Choosing vault credentials for a connection** removes the connection's own username, domain and password – the vault
+  entry takes precedence anyway, so they would only be left behind unused. Selecting "(none)" again before saving brings
+  them back. In shared libraries the fields stay, because they belong to the whole team.
 
 ## 1.2.7
 

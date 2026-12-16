@@ -14,6 +14,11 @@ public partial class ConnectionEditorWindow : FluentWindow
         DataContext = vm;
         InitializeComponent();
         Loaded += (_, _) => { if (!vm.IsBulk) { NameBox.Focus(); NameBox.SelectAll(); } };
+        // Vault-Eintrag gewählt und eigene Felder geleert ⇒ auch ein bereits getipptes Passwort verwerfen
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ConnectionEditorViewModel.Credential) && vm.InheritPassword && !vm.IsSharedLibraryEntry) PasswordInput.Clear();
+        };
     }
 
     private void OnSave(object sender, RoutedEventArgs e)

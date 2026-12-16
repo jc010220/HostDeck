@@ -15,6 +15,12 @@ public partial class ConnectionEditorWindow : ModalWindow
         DataContext = vm;
         InitializeComponent();
         Opened += (_, _) => { if (!vm.IsBulk) { NameBox.Focus(); NameBox.SelectAll(); } };
+        // Vault-Eintrag gewählt und eigene Felder geleert ⇒ auch ein bereits getipptes Passwort verwerfen
+        if (vm is not null)
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(ConnectionEditorViewModel.Credential) && vm.InheritPassword && !vm.IsSharedLibraryEntry) PasswordInput.Text = "";
+            };
     }
 
     private void OnSave(object? sender, RoutedEventArgs e)

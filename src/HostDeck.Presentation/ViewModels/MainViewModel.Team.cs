@@ -1135,8 +1135,9 @@ public sealed partial class MainViewModel
         var (baseline, _) = LoadTeamBase(lib);
         var current = TreeMerge.Snapshot(container.Children);
         var nodes = container.Descendants().ToDictionary(n => n.Id);
-        var changed = current.Where(kv => !baseline.TryGetValue(kv.Key, out var b) || b != kv.Value)
-            .Select(kv => (baseline.ContainsKey(kv.Key) ? "changed: " : "new: ") + nodes[kv.Key].Name).ToList();
+        var changed = TreeMerge.Changes(current, baseline)
+            .Select(kv => kv.Value switch { TreeMerge.ChangeKind.New => "new: ", TreeMerge.ChangeKind.Moved => "moved: ", _ => "changed: " } + nodes[kv.Key].Name)
+            .ToList();
         var deleted = baseline.Keys.Count(id => !current.ContainsKey(id));
         if (changed.Count == 0 && deleted == 0)
         {

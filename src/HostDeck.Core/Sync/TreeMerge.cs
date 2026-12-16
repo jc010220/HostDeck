@@ -5,8 +5,11 @@ using HostDeck.Core.Model;
 
 namespace HostDeck.Core.Sync;
 
-/// <summary>Zustand eines Knotens zum Zeitpunkt der letzten Synchronisation (ohne Inhalt, nur Prüfsumme).</summary>
-public sealed record BaseEntry(Guid? ParentId, string Fingerprint);
+/// <summary>
+/// Zustand eines Knotens zum Zeitpunkt der letzten Synchronisation (ohne Inhalt, nur Prüfsumme).
+/// <paramref name="Position"/> = Stelle im Elternordner; <c>null</c> bei älteren gespeicherten Ständen (Reihenfolge unbekannt).
+/// </summary>
+public sealed record BaseEntry(Guid? ParentId, string Fingerprint, int? Position = null);
 
 public enum MergeConflictResolution { KeepMine, TakeTheirs }
 
@@ -55,21 +58,75 @@ public static class TreeMerge
     }
 
     /// <summary>Basis aus einem Teilbaum (Kinder von <paramref name="container"/>) berechnen.</summary>
-    public static Dictionary<Guid, BaseEntry> Snapshot(IEnumerable<TreeNode> topLevel)
-    {
-        var result = new Dictionary<Guid, BaseEntry>();
-        foreach (var (node, parent) in Flatten(topLevel))
-            result[node.Id] = new BaseEntry(parent, Fingerprint(node));
-        return result;
-    }
+    public static Dictionary<Guid, BaseEntry> Snapshot(IEnumerable<TreeNode> topLevel) =>
+        Index(topLevel).ToDictionary(kv => kv.Key, kv => kv.Value.Base);
 
     /// <summary>Anzahl lokaler Änderungen gegenüber der Basis (für die Anzeige „N nicht synchronisiert“).</summary>
     public static int CountChanges(IEnumerable<TreeNode> mine, IReadOnlyDictionary<Guid, BaseEntry> baseline)
     {
         var current = Snapshot(mine);
-        var changed = current.Count(kv => !baseline.TryGetValue(kv.Key, out var b) || b != kv.Value);
-        changed += baseline.Keys.Count(id => !current.ContainsKey(id));
-        return changed;
+        return Changes(current, baseline).Count + baseline.Keys.Count(id => !current.ContainsKey(id));
+    }
+
+    public enum ChangeKind { New, Changed, Moved }
+
+    /// <summary>
+    /// Neue, geänderte (Inhalt oder Ordner) und umsortierte Einträge gegenüber der Basis; gelöschte sind die Basis-Ids,
+    /// die in <paramref name="current"/> fehlen. Umsortiert = innerhalb desselben Ordners gegen andere Einträge verschoben.
+    /// </summary>
+    public static Dictionary<Guid, ChangeKind> Changes(IReadOnlyDictionary<Guid, BaseEntry> current, IReadOnlyDictionary<Guid, BaseEntry> baseline)
+    {
+        var result = new Dictionary<Guid, ChangeKind>();
+        foreach (var (id, entry) in current)
+        {
+            if (!baseline.TryGetValue(id, out var b)) result[id] = ChangeKind.New;
+            else if (b.ParentId != entry.ParentId || b.Fingerprint != entry.Fingerprint) result[id] = ChangeKind.Changed;
+        }
+        foreach (var id in Reordered(baseline, current)) result.TryAdd(id, ChangeKind.Moved);
+        return result;
+    }
+
+    /// <summary>
+    /// Einträge, deren Reihenfolge im selben Ordner sich gegenüber <paramref name="before"/> geändert hat. Verglichen werden
+    /// nur Einträge, die auf beiden Seiten im selben Ordner liegen (neue/gelöschte zählen nicht als Verschiebung); als
+    /// verschoben gilt, was nicht zur längsten gleich gebliebenen Folge gehört – ein verschobener Eintrag zählt einmal.
+    /// </summary>
+    public static HashSet<Guid> Reordered(IReadOnlyDictionary<Guid, BaseEntry> before, IReadOnlyDictionary<Guid, BaseEntry> after)
+    {
+        var moved = new HashSet<Guid>();
+        var groups = after.Where(kv => kv.Value.Position is not null
+                                       && before.TryGetValue(kv.Key, out var b) && b.Position is not null && b.ParentId == kv.Value.ParentId)
+                          .GroupBy(kv => kv.Value.ParentId);
+        foreach (var group in groups)
+        {
+            // In der neuen Reihenfolge die alten Positionen lesen: was nicht in der längsten steigenden Folge liegt, wurde verschoben
+            var items = group.OrderBy(kv => kv.Value.Position).Select(kv => (Id: kv.Key, Old: before[kv.Key].Position!.Value)).ToList();
+            var keep = LongestIncreasing(items.Select(i => i.Old).ToList());
+            for (var i = 0; i < items.Count; i++)
+                if (!keep.Contains(i)) moved.Add(items[i].Id);
+        }
+        return moved;
+    }
+
+    /// <summary>Indizes einer längsten streng steigenden Teilfolge (O(n log n)).</summary>
+    private static HashSet<int> LongestIncreasing(IReadOnlyList<int> values)
+    {
+        var tails = new List<int>();            // Index des kleinsten Endwerts je Länge
+        var previous = new int[values.Count];
+        foreach (var i in Enumerable.Range(0, values.Count))
+        {
+            int lo = 0, hi = tails.Count;
+            while (lo < hi)
+            {
+                var mid = (lo + hi) / 2;
+                if (values[tails[mid]] < values[i]) lo = mid + 1; else hi = mid;
+            }
+            previous[i] = lo > 0 ? tails[lo - 1] : -1;
+            if (lo == tails.Count) tails.Add(i); else tails[lo] = i;
+        }
+        var result = new HashSet<int>();
+        for (var k = tails.Count > 0 ? tails[^1] : -1; k >= 0; k = previous[k]) result.Add(k);
+        return result;
     }
 
     public static MergeResult Merge(
@@ -85,6 +142,7 @@ public static class TreeMerge
         var chosen = new Dictionary<Guid, Pick>();
         var unresolved = new Dictionary<Guid, BaseEntry?>();
         int localChanges = 0, remoteChanges = 0;
+        var countedLocal = new HashSet<Guid>();
 
         // Geänderte oder neu eingefügte Kinder machen das Löschen des ganzen Ordners
         // zum Konflikt. Die Entscheidung umfasst auch seinen Pfad und unveränderte Geschwister.
@@ -116,6 +174,7 @@ public static class TreeMerge
                 {
                     if (l is not null) chosen[id] = new(l, l);
                     localChanges++;
+                    countedLocal.Add(id);
                     continue;
                 }
 
@@ -131,6 +190,7 @@ public static class TreeMerge
             {
                 if (l is not null) chosen[id] = new(l, l);
                 localChanges++;
+                countedLocal.Add(id);
                 unresolved[id] = b;
             }
             else
@@ -215,19 +275,39 @@ public static class TreeMerge
             }
         }
 
-        // Kopien aufbauen, Reihenfolge: Datei-Reihenfolge, lokal neue/verschobene hinter ihrem lokalen Vorgänger.
+        // Reihenfolge je Ordner: lokal umsortiert und in der Datei nicht ⇒ lokale Reihenfolge (eine lokale Änderung);
+        // sonst Datei-Reihenfolge. Beide umsortiert ⇒ die Datei gilt (Hinweis), kein Konflikt-Dialog nur wegen der Reihenfolge.
+        var baseMap = (IReadOnlyDictionary<Guid, BaseEntry>)baseline;
+        var localMoved = Reordered(baseMap, local.ToDictionary(kv => kv.Key, kv => kv.Value.Base));
+        var remoteMoved = Reordered(baseMap, remote.ToDictionary(kv => kv.Key, kv => kv.Value.Base));
+        var localOrder = new HashSet<Guid?>();
+        foreach (var parent in localMoved.Select(id => local[id].ParentId).Distinct())
+        {
+            if (remoteMoved.Any(id => remote[id].ParentId == parent))
+            {
+                var where = parent is { } p && (local.GetValueOrDefault(p) ?? remote.GetValueOrDefault(p)) is { } folder ? $"“{folder.Path}”" : "the top level";
+                notes.Add($"The order in {where} was changed in the file and locally – the order from the file was kept.");
+                continue;
+            }
+            localOrder.Add(parent);
+            foreach (var id in localMoved.Where(id => local[id].ParentId == parent && chosen.ContainsKey(id) && ParentOf(id) == parent))
+                if (countedLocal.Add(id)) localChanges++;
+        }
+
+        // Kopien aufbauen, Reihenfolge: führende Seite (meist die Datei), Einträge der anderen Seite hinter ihrem Vorgänger dort.
         var copies = chosen.ToDictionary(kv => kv.Key, kv => CopyNode(kv.Value));
         var topLevel = new List<TreeNode>();
         List<Guid> OrderedChildren(Guid? parent)
         {
-            var list = remote.Values.Where(e => e.ParentId == parent && chosen.ContainsKey(e.Id) && ParentOf(e.Id) == parent)
-                                    .OrderBy(e => e.Order).Select(e => e.Id).ToList();
-            var localSiblings = local.Values.Where(e => e.ParentId == parent).OrderBy(e => e.Order).Select(e => e.Id).ToList();
-            for (var i = 0; i < localSiblings.Count; i++)
+            var (lead, other) = localOrder.Contains(parent) ? (local, remote) : (remote, local);
+            var list = lead.Values.Where(e => e.ParentId == parent && chosen.ContainsKey(e.Id) && ParentOf(e.Id) == parent)
+                                  .OrderBy(e => e.Order).Select(e => e.Id).ToList();
+            var otherSiblings = other.Values.Where(e => e.ParentId == parent).OrderBy(e => e.Order).Select(e => e.Id).ToList();
+            for (var i = 0; i < otherSiblings.Count; i++)
             {
-                var id = localSiblings[i];
+                var id = otherSiblings[i];
                 if (list.Contains(id) || !chosen.ContainsKey(id) || ParentOf(id) != parent) continue;
-                var predecessor = localSiblings.Take(i).LastOrDefault(list.Contains);
+                var predecessor = otherSiblings.Take(i).LastOrDefault(list.Contains);
                 list.Insert(predecessor == Guid.Empty ? 0 : list.IndexOf(predecessor) + 1, id);
             }
             // alles Übrige (z. B. nach oben verschobene Waisen) hinten anhängen
@@ -245,7 +325,7 @@ public static class TreeMerge
         }
         Build(null, topLevel.Add);
 
-        var newBase = remote.ToDictionary(kv => kv.Key, kv => new BaseEntry(kv.Value.ParentId, kv.Value.Fingerprint));
+        var newBase = remote.ToDictionary(kv => kv.Key, kv => kv.Value.Base);
         foreach (var (id, oldBase) in unresolved)
         {
             if (oldBase is null) newBase.Remove(id);
@@ -310,18 +390,25 @@ public static class TreeMerge
         return copy;
     }
 
-    private sealed record Entry(Guid Id, Guid? ParentId, int Order, string Fingerprint, TreeNode Node, string Path);
+    private sealed record Entry(Guid Id, Guid? ParentId, int Order, int Position, string Fingerprint, TreeNode Node, string Path)
+    {
+        public BaseEntry Base => new(ParentId, Fingerprint, Position);
+    }
     private sealed record Pick(Entry Source, Entry? Local);
 
     private static Dictionary<Guid, Entry> Index(IEnumerable<TreeNode> topLevel)
     {
         var result = new Dictionary<Guid, Entry>();
         var order = 0;
+        var positions = new Dictionary<Guid, int>();   // nächste freie Stelle je Elternordner (Guid.Empty = oberste Ebene)
         foreach (var (node, parent) in Flatten(topLevel))
         {
             // Auch die vom Bibliothekscontainer abgelöste lokale Kopie braucht den vollen relativen Pfad.
             var path = parent is { } p ? $"{result[p].Path}/{node.Name}" : node.Name;
-            result.TryAdd(node.Id, new Entry(node.Id, parent, order++, Fingerprint(node), node, path));
+            var key = parent ?? Guid.Empty;
+            var position = positions.GetValueOrDefault(key);
+            positions[key] = position + 1;
+            result.TryAdd(node.Id, new Entry(node.Id, parent, order++, position, Fingerprint(node), node, path));
         }
         return result;
     }

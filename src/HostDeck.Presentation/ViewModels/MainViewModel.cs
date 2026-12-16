@@ -992,12 +992,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
         var targetsBefore = items.ToDictionary(i => i, i => TeamTargetsOf(i.Node));
         var first = items[0];
-        var editor = new ConnectionEditorViewModel(first.Node, SessionTree.Tree.Vault) { BulkCount = items.Count };
+        var editor = new ConnectionEditorViewModel(first.Node, SessionTree.Tree.Vault) { BulkCount = items.Count, IsSharedLibraryEntry = LibraryOf(first.Node) is not null };
         if (!_dialogs.EditConnection(editor)) return; // übernimmt die Änderungen bereits beim ersten Eintrag
         var failed = new List<string>();
         foreach (var item in items.Skip(1))
         {
-            var target = new ConnectionEditorViewModel(item.Node, SessionTree.Tree.Vault);
+            var target = new ConnectionEditorViewModel(item.Node, SessionTree.Tree.Vault) { IsSharedLibraryEntry = LibraryOf(item.Node) is not null };
             editor.CopyChangesTo(target);
             if (target.Apply() is { } error) failed.Add($"{item.Name}: {error}");
         }
@@ -1023,7 +1023,7 @@ public sealed partial class MainViewModel : ObservableObject
         var before = readOnlyTeam ? Core.Sync.TreeMerge.Fingerprint(item.Node) : null;
         var original = readOnlyTeam ? (Name: item.Node.Name, Host: (item.Node as ConnectionNode)?.Hostname, Settings: item.Node.Settings.Clone()) : default;
         var targetsBefore = TeamTargetsOf(item.Node);
-        var editor = new ConnectionEditorViewModel(item.Node, SessionTree.Tree.Vault);
+        var editor = new ConnectionEditorViewModel(item.Node, SessionTree.Tree.Vault) { IsSharedLibraryEntry = LibraryOf(item.Node) is not null };
         if (!_dialogs.EditConnection(editor)) return false;
         if (readOnlyTeam && Core.Sync.TreeMerge.Fingerprint(item.Node) != before)
         {

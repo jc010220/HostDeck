@@ -52,6 +52,14 @@
     published checksum list, and one build-provenance attestation per asset (incl. the feed files).
   - Downloaded and recomputed: `RELEASES`, `releases.win.json`, `releases.linux.json`, `hostdeck_1.2.7_amd64.deb` – all match.
   - Not done here: `gh attestation verify` (needs Sigstore hosts that this session's network does not allow).
+- After 1.2.7 on `main` (not released yet, CHANGELOG "Unreleased"):
+  - Update check: network hint for connection/DNS failures, token hint only on 401/403/404 (`UpdateLifecycleTests`).
+  - Library order: `BaseEntry.Position`; reordered = not in the longest unchanged sequence (`TreeMerge.Reordered`);
+    the local order leads a folder only if the file did not reorder it (`Team/TeamReorderTests.cs`). Old saved bases
+    without positions never show reorder changes.
+  - Credential manager: re-insert after save, empty state, no auto-select after clean-up (`Presentation/CredentialVaultTests.cs`).
+  - Vault selection clears own login fields except in shared libraries (`Presentation/VaultSelectionTests.cs`).
+  - Windows/Linux UI for the last two is checked by build only – no interactive run in this environment.
 
 ## Open tasks
 
@@ -117,7 +125,8 @@
 
 ## Test results (last run)
 
-- `dotnet test --project tests/HostDeck.Tests` with both sshd instances (after PR #3 and the review fixes): 738 total, 734 passed, 4 skipped (VNC server not configured), 0 failed.
+- `dotnet test --project tests/HostDeck.Tests` with both sshd instances (after 1.2.7: update hint, library reorder, credential manager, vault selection): 757 total, 753 passed, 4 skipped (VNC server not configured), 0 failed.
+- After PR #3 and the review fixes (1.2.7): 738 total, 734 passed, 4 skipped.
 - Earlier (final, 1.2.6): 634 total, 630 passed, 4 skipped.
 - Windows build (Debug, `EnableWindowsTargeting`) and Linux build (Release): 0 warnings, 0 errors.
 

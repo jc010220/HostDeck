@@ -13,10 +13,12 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
     public CredentialVaultViewModel(ConnectionTree tree)
     {
         _tree = tree;
-        foreach (var c in tree.Vault.Items.OrderBy(c => c.Name)) Items.Add(c);
+        foreach (var c in tree.Vault.Items.OrderBy(c => c.Name, Order)) Items.Add(c);
         RefreshVisible();
         Selected = Items.FirstOrDefault();
     }
+
+    private static readonly StringComparer Order = StringComparer.CurrentCultureIgnoreCase;
 
     public ObservableCollection<Credential> Items { get; } = [];
 
@@ -55,6 +57,14 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
     public string? NewPassphrase { get; set; }
 
     public bool HasSelection => Selected is not null;
+    /// <summary>Kein Eintrag gewählt ⇒ statt des Formulars einen Hinweis zeigen (kein leeres Eingabeformular ohne „New“).</summary>
+    public bool HasNoSelection => Selected is null;
+    public string EmptyText => Items.Count == 0
+        ? "The vault is empty. Click “New” to add credentials."
+        : "Select an entry on the left – or click “New” to add credentials.";
+
+    /// <summary>Rückmeldung nach dem Speichern (wird beim Wechsel des Eintrags oder beim Weiterbearbeiten gelöscht).</summary>
+    [ObservableProperty] private string _saveStatus = "";
     public string UsageText => Selected is null ? "" : $"Used by {UsageCount(Selected)} folder(s)/connection(s).";
 
     partial void OnSelectedChanged(Credential? value)
@@ -66,9 +76,18 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
         Notes = value?.Notes ?? "";
         NewPassword = null;
         NewPassphrase = null;
+        SaveStatus = "";
         OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(HasNoSelection));
+        OnPropertyChanged(nameof(EmptyText));
         OnPropertyChanged(nameof(UsageText));
     }
+
+    partial void OnNameChanged(string value) => SaveStatus = "";
+    partial void OnUsernameChanged(string value) => SaveStatus = "";
+    partial void OnDomainChanged(string value) => SaveStatus = "";
+    partial void OnPrivateKeyChanged(string value) => SaveStatus = "";
+    partial void OnNotesChanged(string value) => SaveStatus = "";
 
     /// <summary>Formularwerte in den ausgewählten Eintrag schreiben.</summary>
     [RelayCommand]
@@ -82,11 +101,21 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
         c.Notes = Notes;
         if (!string.IsNullOrEmpty(NewPassword)) c.Password = NewPassword;
         if (!string.IsNullOrEmpty(NewPassphrase)) c.PrivateKeyPassphrase = NewPassphrase;
-        var index = Items.IndexOf(c);
-        Items[index] = c; // Liste aktualisieren
-        var visible = VisibleItems.IndexOf(c);
-        if (visible >= 0) VisibleItems[visible] = c;
+        // Credential meldet keine Änderungen – dasselbe Objekt an dieselbe Stelle zu setzen, aktualisiert die Liste nicht
+        // (WPF/Avalonia behalten die alte Zeile). Darum herausnehmen und sortiert neu einfügen: neue Zeile, neuer Name.
+        Reinsert(Items, c);
+        if (VisibleItems.Contains(c) || Matches(c, Filter)) Reinsert(VisibleItems, c);
         Selected = c;
+        OnSelectedChanged(c); // Formular aus dem gespeicherten Stand, auch wenn die Auswahl gleich blieb
+        SaveStatus = $"Saved “{c.Name}”.";
+    }
+
+    private static void Reinsert(ObservableCollection<Credential> list, Credential c)
+    {
+        list.Remove(c);
+        var index = 0;
+        while (index < list.Count && Order.Compare(list[index].Name, c.Name) <= 0) index++;
+        list.Insert(index, c);
     }
 
     [RelayCommand]
@@ -108,7 +137,7 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
         _tree.Vault.Remove(c.Id);
         Items.Remove(c);
         VisibleItems.Remove(c);
-        Selected = VisibleItems.FirstOrDefault();
+        Selected = null;
         return users.Count;
     }
 
@@ -128,6 +157,7 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
     public int MergeDuplicates()
     {
         var removed = 0;
+        var selected = Selected;
         var nodes = _tree.Root.Descendants().Prepend(_tree.Root).ToList();
         foreach (var group in DuplicateGroups())
         {
@@ -140,10 +170,13 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
                 _tree.Vault.Remove(dup.Id);
                 Items.Remove(dup);
                 VisibleItems.Remove(dup);
+                if (selected == dup) selected = keep;
                 removed++;
             }
         }
-        Selected = VisibleItems.FirstOrDefault();
+        // Gewählten Eintrag behalten (bzw. den, in den er zusammengeführt wurde) – nie ungefragt einen anderen öffnen
+        Selected = selected is not null && VisibleItems.Contains(selected) ? selected : null;
+        OnPropertyChanged(nameof(EmptyText));
         return removed;
     }
 
@@ -153,6 +186,7 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
     /// <summary>Mehrere Einträge auf einmal entfernen; liefert die Zahl gelöster Verweise.</summary>
     public int RemoveMany(IReadOnlyCollection<Credential> credentials)
     {
+        var selected = Selected;
         var ids = credentials.Select(c => c.Id).ToHashSet();
         var users = _tree.Root.Descendants().Prepend(_tree.Root).Where(n => n.Settings.CredentialId is { } id && ids.Contains(id)).ToList();
         foreach (var n in users) n.Settings.CredentialId = null;
@@ -162,7 +196,8 @@ public sealed partial class CredentialVaultViewModel : ObservableObject
             Items.Remove(c);
             VisibleItems.Remove(c);
         }
-        Selected = VisibleItems.FirstOrDefault();
+        Selected = selected is not null && !ids.Contains(selected.Id) && VisibleItems.Contains(selected) ? selected : null;
+        OnPropertyChanged(nameof(EmptyText));
         return users.Count;
     }
 

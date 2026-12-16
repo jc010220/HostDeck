@@ -16,6 +16,10 @@ public sealed class SftpPublishTests : IDisposable
     public class FileServer : DispatchProxy
     {
         public bool AtomicRename { get; set; }
+        /// <summary>Server ohne posix-rename@openssh.com (SSH.NET meldet NotSupportedException).</summary>
+        public bool AtomicRenameUnsupported { get; set; }
+        /// <summary>Das Einsetzen der neuen Datei unter dem Zielnamen schlägt fehl.</summary>
+        public bool FailPublishRename { get; set; }
         public bool CreateDuringRename { get; set; }
         public int OrdinaryRenames { get; private set; }
 
@@ -28,14 +32,20 @@ public sealed class SftpPublishTests : IDisposable
                     return Task.FromResult(File.Exists(path));
                 case nameof(ISftpClient.RenameFile):
                     Assert.True((bool)args[2]!);
+                    if (AtomicRenameUnsupported) throw new NotSupportedException("Operation is not supported.");
                     if (!AtomicRename) throw new SshException("Atomic rename unavailable");
                     File.Move(path, (string)args[1]!, overwrite: true);
                     return null;
                 case nameof(ISftpClient.RenameFileAsync):
                     OrdinaryRenames++;
                     var target = (string)args[1]!;
+                    if (FailPublishRename && Path.GetFileName(path).EndsWith(".hostdeck-part", StringComparison.Ordinal))
+                        throw new SftpPermissionDeniedException("Permission denied");
                     if (CreateDuringRename) File.WriteAllText(target, "concurrent upload");
                     File.Move(path, target, overwrite: false);
+                    return Task.CompletedTask;
+                case nameof(ISftpClient.DeleteFileAsync):
+                    File.Delete(path);
                     return Task.CompletedTask;
                 default:
                     throw new InvalidOperationException($"Unexpected operation {targetMethod.Name}");
@@ -92,6 +102,42 @@ public sealed class SftpPublishTests : IDisposable
             SftpSession.PublishUploadAsync(client, temp, target, TestContext.Current.CancellationToken));
 
         Assert.Equal("concurrent upload", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public async Task Without_atomic_rename_the_previous_file_is_set_aside_and_removed_only_after_success()
+    {
+        var client = DispatchProxy.Create<ISftpClient, FileServer>();
+        ((FileServer)client).AtomicRenameUnsupported = true;
+        var temp = Path.Combine(_dir, SftpSession.NewTransferName());
+        var target = Path.Combine(_dir, "document.txt");
+        File.WriteAllText(target, "previous");
+        File.WriteAllText(temp, "new");
+
+        await SftpSession.PublishUploadAsync(client, temp, target, TestContext.Current.CancellationToken);
+
+        Assert.Equal("new", File.ReadAllText(target));
+        Assert.Equal(["document.txt"], Directory.GetFiles(_dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task Without_atomic_rename_a_failed_replacement_puts_the_previous_file_back()
+    {
+        var client = DispatchProxy.Create<ISftpClient, FileServer>();
+        var server = (FileServer)client;
+        server.AtomicRenameUnsupported = true;
+        server.FailPublishRename = true;
+        var temp = Path.Combine(_dir, SftpSession.NewTransferName());
+        var target = Path.Combine(_dir, "document.txt");
+        File.WriteAllText(target, "previous");
+        File.WriteAllText(temp, "new");
+
+        // Die eigentliche Ursache (hier: keine Berechtigung) wird gemeldet, nicht eine allgemeine Rename-Meldung
+        await Assert.ThrowsAsync<SftpPermissionDeniedException>(() =>
+            SftpSession.PublishUploadAsync(client, temp, target, TestContext.Current.CancellationToken));
+
+        Assert.Equal("previous", File.ReadAllText(target));
+        Assert.DoesNotContain(Directory.GetFiles(_dir), f => f.EndsWith(".hostdeck-old", StringComparison.Ordinal));
     }
 
     [Fact]

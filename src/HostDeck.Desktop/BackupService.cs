@@ -35,7 +35,7 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
                 if (!vm.Settings.AutoBackup || store.CountConnections() + store.CountCredentials() == 0) return;
                 var folder = Folder;
                 var now = DateTime.Now;
-                // Im Normalfall nur das neueste Paar auf dem Netzlaufwerk lesen.
+                // Nur Größe/Änderungszeit prüfen – kein vollständiges Lesen der Sicherungen auf dem Netzlaufwerk.
                 if (Verified(folder, LoadIndex(folder)).Any(b => now - b.Time < TimeSpan.FromHours(23))) return;
                 BackupNow();
             }
@@ -68,18 +68,48 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
         }
     }
 
-    private static string Fingerprint(string path)
-    {
-        static string Hash(string file)
-        {
-            var info = new FileInfo(file);
-            if (info.Length == 0 || (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("A backup component is empty or a link.");
-            using var stream = File.OpenRead(file);
-            return Convert.ToHexString(SHA256.HashData(stream));
-        }
+    private static IEnumerable<string> Components(string path) =>
+        File.Exists(path + "-wal") ? [path, path + ".key", path + "-wal"] : [path, path + ".key"];
 
-        return Hash(path) + Hash(path + ".key") + (File.Exists(path + "-wal") ? Hash(path + "-wal") : "");
+    private static FileInfo Component(string file)
+    {
+        var info = new FileInfo(file);
+        if (!info.Exists || info.Length == 0 || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("A backup component is missing, empty or a link.");
+        return info;
+    }
+
+    private static string Fingerprint(string path) => string.Concat(Components(path).Select(file =>
+    {
+        Component(file);
+        using var stream = File.OpenRead(file);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }));
+
+    /// <summary>Größe und Änderungszeit aller Bestandteile – günstig, auch auf einer Netzwerkfreigabe.</summary>
+    private static string Signature(string path) => string.Join(';', Components(path).Select(file =>
+    {
+        var info = Component(file);
+        return $"{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+    }));
+
+    /// <summary>Indexeintrag: <c>SHA-256-Kette|Signatur</c> (ältere Einträge nur mit SHA-256-Kette).</summary>
+    private static string IndexEntry(string path) => Fingerprint(path) + "|" + Signature(path);
+
+    /// <summary>
+    /// <paramref name="full"/> = false: Größe und Änderungszeit müssen zum Index passen (Anzeige, Tagesprüfung).
+    /// <paramref name="full"/> = true: zusätzlich SHA-256 – vor jedem Löschen.
+    /// </summary>
+    private static bool Matches(string path, string expected, bool full)
+    {
+        try
+        {
+            var separator = expected.IndexOf('|');
+            if (separator < 0) return Fingerprint(path) == expected; // Eintrag ohne Signatur ⇒ immer vollständig prüfen
+            if (Signature(path) != expected[(separator + 1)..]) return false;
+            return !full || Fingerprint(path) == expected[..separator];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private static IEnumerable<(string Path, DateTime Time)> Verified(string folder, Dictionary<string, string> index)
@@ -89,12 +119,7 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
         // niemals aus den Schlüsseln eines importierten Sicherungsindex zusammensetzen.
         foreach (var path in Directory.EnumerateFiles(folder, Prefix + "*.hdk").OrderByDescending(TimeOf))
         {
-            if (!index.TryGetValue(Path.GetFileName(path), out var expected)) continue;
-            try
-            {
-                if (Fingerprint(path) != expected) continue;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            if (!index.TryGetValue(Path.GetFileName(path), out var expected) || !Matches(path, expected, full: false)) continue;
             yield return (path, TimeOf(path));
         }
     }
@@ -108,7 +133,7 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fffffff", CultureInfo.InvariantCulture);
             var name = $"{Prefix}{Guid.NewGuid():N}_{stamp}.hdk";
             var file = store.BackupTo(Path.Combine(folder, name));
-            index[name] = Fingerprint(file);
+            index[name] = IndexEntry(file);
             // Die neue Sicherung zuerst registrieren. Schlägt das fehl, wird nichts gelöscht.
             store.WriteDocument(IndexName(folder), JsonSerializer.Serialize(index));
             AppLog.Info($"Backup: {file}");
@@ -133,6 +158,12 @@ public sealed class BackupService(MainViewModel vm, IConnectionStore store, stri
         var changed = false;
         foreach (var (path, _) in backups.Where(b => !keep.Contains(b.Path)))
         {
+            // Nur löschen, was nachweislich unverändert die eigene Sicherung ist (vollständige SHA-256-Prüfung).
+            if (!Matches(path, index[Path.GetFileName(path)], full: true))
+            {
+                AppLog.Info($"Backup not removed – content differs from the recorded backup: {path}");
+                continue;
+            }
             try
             {
                 File.Delete(path);

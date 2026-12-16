@@ -66,21 +66,14 @@ public sealed class SftpSession : IAsyncDisposable
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            // Erst nach erfolgreichem exklusivem Öffnen gehört uns die temporäre Datei.
-            var output = await _client.OpenAsync(temp, FileMode.CreateNew, FileAccess.Write, ct).ConfigureAwait(false);
             try
             {
-                await using (output.ConfigureAwait(false))
-                {
-                    var buffer = new byte[64 * 1024];
-                    int count;
-                    while ((count = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-                    {
-                        await output.WriteAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
-                        progress?.Report(new TransferProgress(name, stream.Position, total));
-                    }
-                    if (stream.Position != total) throw new IOException("The local file changed during upload.");
-                }
+                // UploadFileAsync hält mehrere Schreibanfragen gleichzeitig offen (wichtig bei hoher Latenz).
+                // canOverride: false ⇒ exklusives Anlegen (CreateNew) des temporären Namens.
+                await _client.UploadFileAsync(stream, temp, canOverride: false,
+                    new Progress<UploadFileProgressReport>(r => progress?.Report(new TransferProgress(name, (long)r.TotalBytesUploaded, total))), ct)
+                    .ConfigureAwait(false);
+                if (stream.Position != total) throw new IOException("The local file changed during upload.");
                 await PublishUploadAsync(_client, temp, target, ct).ConfigureAwait(false);
             }
             catch
@@ -93,6 +86,13 @@ public sealed class SftpSession : IAsyncDisposable
         finally { _gate.Release(); }
     }
 
+    /// <summary>
+    /// Veröffentlicht die vollständig hochgeladene temporäre Datei unter dem Zielnamen. Eine vorhandene Datei wird
+    /// bevorzugt atomar per posix-rename@openssh.com ersetzt; Rechte und – soweit erlaubt – Besitzer/Gruppe der alten
+    /// Datei werden vorher übernommen. Ohne die Erweiterung wird die alte Datei erst beiseitegelegt und nur nach
+    /// erfolgreichem Umbenennen gelöscht (bei einem Fehler zurückgelegt). Harte Links auf die alte Datei bleiben
+    /// dabei nicht erhalten.
+    /// </summary>
     internal static async Task PublishUploadAsync(ISftpClient client, string temp, string target, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -103,17 +103,83 @@ public sealed class SftpSession : IAsyncDisposable
             return;
         }
 
-        // Bestehende Dateien nur atomar per posix-rename@openssh.com ersetzen.
-        // Auch bei fehlender Serverunterstützung niemals das Original vorab löschen.
+        await CopyAttributesAsync(client, target, temp, ct).ConfigureAwait(false);
         try
         {
             await Task.Run(() => client.RenameFile(temp, target, isPosix: true), ct).ConfigureAwait(false);
+            return;
         }
-        catch (Exception ex) when (ex is NotSupportedException || ex is SshException and not SshConnectionException)
+        catch (Exception ex) when (IsUnsupported(ex)) { }
+
+        await ReplaceWithBackupAsync(client, temp, target, ct).ConfigureAwait(false);
+    }
+
+    private static bool IsUnsupported(Exception ex) =>
+        ex is NotSupportedException || ex is SftpException { StatusCode: Renci.SshNet.Sftp.StatusCode.OperationUnsupported };
+
+    /// <summary>Ohne atomares Ersetzen: Original beiseitelegen, neue Datei einsetzen, Original erst danach löschen.</summary>
+    private static async Task ReplaceWithBackupAsync(ISftpClient client, string temp, string target, CancellationToken ct)
+    {
+        // Im selben Ordner wie das Ziel (Rename über Ordnergrenzen ist nicht überall erlaubt).
+        var cut = target.LastIndexOfAny(['/', '\\']);
+        var backup = target[..(cut + 1)] + $".{Guid.NewGuid():N}.hostdeck-old";
+        await client.RenameFileAsync(target, backup, ct).ConfigureAwait(false); // schlägt fehl ⇒ Original unverändert
+        try
         {
-            throw new SshException($"Cannot safely replace “{Path.GetFileName(target)}”. " +
-                "The server did not allow an atomic rename. Try a different file name.", ex);
+            await client.RenameFileAsync(temp, target, CancellationToken.None).ConfigureAwait(false);
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            try { await client.RenameFileAsync(backup, target, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception restore) when (restore is SshException or InvalidOperationException or IOException)
+            {
+                throw new SshException($"“{Path.GetFileName(target)}” could not be replaced, and the previous version could not be put back. " +
+                    $"It is kept on the server as {Path.GetFileName(backup)}.", ex);
+            }
+            throw;
+        }
+        try { await client.DeleteFileAsync(backup, CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is SshException or InvalidOperationException or IOException) { } // Rest bleibt versteckt liegen
+    }
+
+    /// <summary>
+    /// Rechte (inkl. setuid/setgid/sticky) und, wenn der Server es erlaubt, Besitzer und Gruppe der bisherigen Datei auf
+    /// die neue übertragen – sonst wäre z. B. ein überschriebenes Skript danach nicht mehr ausführbar. Best effort:
+    /// Fehler verhindern das Hochladen nicht.
+    /// </summary>
+    private static async Task CopyAttributesAsync(ISftpClient client, string from, string to, CancellationToken ct)
+    {
+        Renci.SshNet.Sftp.SftpFileAttributes original;
+        try { original = await client.GetAttributesAsync(from, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is SshException or InvalidOperationException or NotSupportedException) { return; }
+
+        try
+        {
+            var attributes = await client.GetAttributesAsync(to, ct).ConfigureAwait(false);
+            attributes.SetPermissions(PermissionDigits(original));
+            client.SetAttributes(to, attributes);
+        }
+        catch (Exception ex) when (ex is SshException or InvalidOperationException or NotSupportedException or ArgumentException) { }
+
+        try
+        {
+            var attributes = await client.GetAttributesAsync(to, ct).ConfigureAwait(false);
+            if (attributes.UserId == original.UserId && attributes.GroupId == original.GroupId) return;
+            attributes.UserId = original.UserId;
+            attributes.GroupId = original.GroupId;
+            client.SetAttributes(to, attributes);
+        }
+        catch (Exception ex) when (ex is SshException or InvalidOperationException or NotSupportedException) { } // chown meist nur als root
+    }
+
+    /// <summary>Modus als „Oktalziffern“ für <c>SftpFileAttributes.SetPermissions</c> (z. B. 755, 2775).</summary>
+    internal static short PermissionDigits(Renci.SshNet.Sftp.SftpFileAttributes a)
+    {
+        static int Digit(bool r, bool w, bool x) => (r ? 4 : 0) + (w ? 2 : 0) + (x ? 1 : 0);
+        var special = (a.IsUIDBitSet ? 4 : 0) + (a.IsGroupIDBitSet ? 2 : 0) + (a.IsStickyBitSet ? 1 : 0);
+        return (short)(special * 1000 + Digit(a.OwnerCanRead, a.OwnerCanWrite, a.OwnerCanExecute) * 100
+                       + Digit(a.GroupCanRead, a.GroupCanWrite, a.GroupCanExecute) * 10
+                       + Digit(a.OthersCanRead, a.OthersCanWrite, a.OthersCanExecute));
     }
 
     public async Task DownloadAsync(RemoteEntry entry, string localDirectory, IProgress<TransferProgress>? progress = null, CancellationToken ct = default)

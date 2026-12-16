@@ -372,6 +372,9 @@ public sealed partial class MainViewModel
                 return false;
             }
 
+            // Nicht entschlüsselbare Passwörter: lesen ja, speichern erst nach der Korrektur (sonst wären sie für alle weg)
+            if (snapshot.UnreadableSecretsMessage is { } unreadable) _dialogs.ShowInfo("Library", unreadable);
+
             // HD-17: DPAPI-geschützte Datei nur lesend verbinden – nie mit schwächerem Schutz zurückschreiben
             if (TeamLibraryFile.ProtectionProblem(snapshot.Info) is { } protection && !readOnly)
             {
@@ -710,9 +713,12 @@ public sealed partial class MainViewModel
             }
             var file = Path.GetFullPath(resolved);
             var known = _store.ReadDocument(lib.Doc(ResolvedFileDocument));
-            // Dateiauswahl und Inhaltsabgleich gehören zum regulären Sync. Beim Wiederherstellen
-            // darf auch eine gleichlautende Bestätigung keine neue Zieldatei autorisieren.
-            if (!SamePath(known, file))
+            // Ordner als Bibliothek (Jumphost): Die Auswahl der „neuesten .xml“ gehört zum regulären Sync. Beim
+            // Wiederherstellen darf auch eine gleichlautende Bestätigung keine neue Zieldatei autorisieren.
+            // Bei einer direkt eingetragenen Datei ist das Ziel eindeutig – ältere Verbindungen (vor 1.0.35)
+            // haben dafür keinen gespeicherten Eintrag, und der Sync legt für Dateien auch keinen an.
+            var fileMode = configured is not null && !Directory.Exists(configured);
+            if (!(fileMode ? SamePath(configured, file) : SamePath(known, file)))
             {
                 _dialogs.ShowError(title, $"The selected library file has changed. Sync (Ctrl+S) to review it before restoring.\n\n" +
                     $"Last synced file\n{known}\n\nCurrent file\n{file}");
@@ -735,7 +741,8 @@ public sealed partial class MainViewModel
                 return;
             }
             var version = await Io(() => TeamLibraryFile.Read(source, password, ask));
-            var problem = TeamLibraryFile.ProtectionProblem(current.Info) ?? TeamLibraryFile.ProtectionProblem(version.Info);
+            var problem = TeamLibraryFile.ProtectionProblem(current.Info) ?? TeamLibraryFile.ProtectionProblem(version.Info)
+                          ?? version.UnreadableSecretsMessage ?? current.UnreadableSecretsMessage;
             if (problem is not null) { _dialogs.ShowError(title, problem); return; }
             if (version.Info.CustomMasterPassword && !current.Info.CustomMasterPassword)
             {
@@ -949,6 +956,20 @@ public sealed partial class MainViewModel
                     return false;
                 }
 
+                // Nicht entschlüsselbare Passwörter in der Datei: weiter abgleichen (lesen), aber nie zurückschreiben –
+                // im gelesenen Stand sind sie leer und wären nach dem Speichern für alle gelöscht.
+                if (remote.UnreadableSecretsMessage is { } unreadable && (write || newPassword is not null))
+                {
+                    AppLog.Info($"Library '{name}': {remote.UnreadableSecrets.Count} unreadable password(s) – not saved.");
+                    if (interactive) _dialogs.ShowError(name, unreadable);
+                    if (newPassword is not null)
+                    {
+                        UpdateTeamStatus(lib, "unreadable passwords in the file – not saved");
+                        return false;
+                    }
+                    write = false;
+                }
+
                 // Auch bei einer während des Lesens eingetretenen Sperre nichts veröffentlichen.
                 if (write && IsLocked) return false;
                 if (version != _treeVersion) continue;
@@ -1044,6 +1065,7 @@ public sealed partial class MainViewModel
                 var info = new List<string>();
                 if (merge.RemoteChanges > 0) info.Add($"{merge.RemoteChanges} change(s) pulled");
                 if (wrote) info.Add($"{merge.LocalChanges} change(s) saved");
+                if (remote.UnreadableSecrets.Count > 0) info.Add($"{remote.UnreadableSecrets.Count} unreadable password(s) in the file – not saved");
                 // Ungelöste Konflikte (Hintergrund/Lesen): lokale Version bleibt, Entscheidung beim nächsten Speichern (HD-05)
                 if (merge.Conflicts.Count > 0 && !(write && interactive))
                 {

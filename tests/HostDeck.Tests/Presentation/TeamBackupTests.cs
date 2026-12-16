@@ -26,6 +26,35 @@ public sealed class TeamBackupTests : IDisposable
     }
 
     [Fact]
+    public void An_existing_shared_policy_for_older_versions_is_only_ever_raised()
+    {
+        var folder = Path.Combine(_dir, TeamBackup.FolderName);
+        Directory.CreateDirectory(folder);
+        var legacy = Path.Combine(folder, "policy.json");
+        File.WriteAllText(legacy, """{ "Enabled": false, "KeepDaily": 20, "KeepWeekly": 4, "KeepMonthly": 6, "KeepVersionsDays": 10 }""");
+
+        // Neue Regel dieser Bibliothek: mehr Versionen, weniger Tagesstände
+        TeamBackup.WritePolicy(TeamFile, new TeamBackupPolicy { Enabled = true, KeepDaily = 7, KeepWeekly = 8, KeepMonthly = 6, KeepVersionsDays = 200 });
+        var shared = System.Text.Json.JsonSerializer.Deserialize<TeamBackupPolicy>(File.ReadAllText(legacy))!;
+        Assert.True(shared.Enabled);
+        Assert.Equal((20, 8, 6, 200), (shared.KeepDaily, shared.KeepWeekly, shared.KeepMonthly, shared.KeepVersionsDays));
+        // Für diese Bibliothek gilt die eigene Regel
+        Assert.Equal(7, TeamBackup.ReadPolicy(TeamFile).KeepDaily);
+
+        // Absenken wirkt nie auf die gemeinsame Datei
+        TeamBackup.WritePolicy(TeamFile, new TeamBackupPolicy { Enabled = false, KeepDaily = 1, KeepWeekly = 1, KeepMonthly = 1, KeepVersionsDays = 1 });
+        var after = System.Text.Json.JsonSerializer.Deserialize<TeamBackupPolicy>(File.ReadAllText(legacy))!;
+        Assert.Equal((true, 20, 8, 6, 200), (after.Enabled, after.KeepDaily, after.KeepWeekly, after.KeepMonthly, after.KeepVersionsDays));
+    }
+
+    [Fact]
+    public void No_shared_policy_file_is_created_for_new_teams()
+    {
+        TeamBackup.WritePolicy(TeamFile, new TeamBackupPolicy { Enabled = true });
+        Assert.False(File.Exists(Path.Combine(_dir, TeamBackup.FolderName, "policy.json")));
+    }
+
+    [Fact]
     public void Daily_weekly_monthly_subfolders_with_retention_per_folder()
     {
         File.WriteAllText(TeamFile, "<xml/>");

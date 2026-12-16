@@ -14,6 +14,11 @@ public sealed class KeyboardInteractivePromptTests
     [InlineData(false, "Passwordless verification:")]
     [InlineData(false, "Enter your password then press #")]
     [InlineData(false, "Password for HOTP:")]
+    [InlineData(false, "Password (again):")]
+    [InlineData(false, "Retype new password:")]
+    [InlineData(false, "(current) UNIX password:")]
+    [InlineData(false, "Current password:")]
+    [InlineData(false, "Please enter your password and the code from your phone:")]
     public void Visible_and_ambiguous_prompts_are_left_to_the_user(bool echo, string request)
     {
         var userPrompt = new AuthenticationPrompt(0, echo, request);
@@ -30,6 +35,13 @@ public sealed class KeyboardInteractivePromptTests
     [InlineData("Password for admin@host:")]
     [InlineData("Kennwort für admin:")]
     [InlineData("Enter your password:")]
+    [InlineData("Please enter your password: ")]
+    [InlineData("admin@host password:")]
+    [InlineData("[admin@host] Password:")]
+    [InlineData("Password for admin@host (LDAP):")]
+    [InlineData("LDAP Password:")]
+    [InlineData(@"Enter password for CORP\admin:")]
+    [InlineData("Mot de passe pour admin :")]
     public void Known_hidden_password_prompts_are_supported(string request)
     {
         var prompt = new AuthenticationPrompt(0, false, request);

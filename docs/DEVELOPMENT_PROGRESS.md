@@ -35,7 +35,18 @@
 
 ## Current task
 
-- None – the program is complete. Releases `v1.2.6` and `linux-v1.2.6` are published (both from `9b22b9b`, both workflows green).
+- None. Releases `v1.2.6` and `linux-v1.2.6` are published (both from `9b22b9b`, both workflows green).
+- Pull request #3 (`fix/team-sync-conflicts`) is merged into `main` (merge commit `28e942e`). The 8 findings from its
+  review are fixed on `main` (CHANGELOG "Unreleased"), each with a test that was shown to fail without the fix:
+  - SFTP replace keeps permissions/owner: `SshIntegrationTests.Sftp_overwrite_keeps_the_permissions_of_the_previous_file`.
+  - SFTP upload pipelined again (`UploadFileAsync`): not measured on a high-latency link.
+  - SFTP replace without posix-rename: `SftpPublishTests.Without_atomic_rename_*`.
+  - Backup list without full hashing: `BackupIsolationTests.Retention_deletes_only_after_a_full_hash_check_*`.
+  - SSH password autofill for common prompts: `KeyboardInteractivePromptTests`.
+  - Legacy shared `policy.json` only raised: `TeamBackupTests.An_existing_shared_policy_*`, `No_shared_policy_file_*`.
+  - Restore without the resolved-file document: `M3RestoreVersionTests.Restore_works_for_a_library_file_connected_before_*`.
+  - Single undecryptable password: `Team/UnreadableSecretTests.cs`.
+- No new version has been built for these changes.
 
 ## Open tasks
 
@@ -101,7 +112,8 @@
 
 ## Test results (last run)
 
-- `dotnet test --project tests/HostDeck.Tests` with both sshd instances (final, 1.2.6): 634 total, 630 passed, 4 skipped (VNC server not configured), 0 failed.
+- `dotnet test --project tests/HostDeck.Tests` with both sshd instances (after PR #3 and the review fixes): 738 total, 734 passed, 4 skipped (VNC server not configured), 0 failed.
+- Earlier (final, 1.2.6): 634 total, 630 passed, 4 skipped.
 - Windows build (Debug, `EnableWindowsTargeting`) and Linux build (Release): 0 warnings, 0 errors.
 
 ## Next concrete step

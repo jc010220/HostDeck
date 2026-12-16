@@ -74,6 +74,31 @@ public sealed class BackupIsolationTests : IDisposable
     }
 
     [Fact]
+    public void Retention_deletes_only_after_a_full_hash_check_even_if_size_and_time_still_match()
+    {
+        using var store = Database("one");
+        using var service = Backups(store);
+        var older = service.BackupNow();
+        var untouched = service.BackupNow();
+        Assert.False(File.Exists(older)); // gleicher Tag ⇒ nur die neueste bleibt (unverändert ⇒ gelöscht)
+
+        var tampered = service.BackupNow();
+        var time = File.GetLastWriteTimeUtc(tampered + ".key");
+        var key = File.ReadAllBytes(tampered + ".key");
+        key[^1] ^= 0xFF; // gleiche Größe, gleiche Änderungszeit, anderer Inhalt
+        File.WriteAllBytes(tampered + ".key", key);
+        File.SetLastWriteTimeUtc(tampered + ".key", time);
+
+        // Anzeige und Tagesprüfung lesen nur Größe/Zeit …
+        Assert.Contains(service.List(), b => b.Path == tampered);
+        service.BackupNow();
+        // … gelöscht wird aber nur nach vollständiger Prüfung
+        Assert.True(File.Exists(tampered));
+        Assert.Equal(key, File.ReadAllBytes(tampered + ".key"));
+        Assert.False(File.Exists(untouched));
+    }
+
+    [Fact]
     public void Similar_team_library_names_do_not_share_retention_or_password_rotation()
     {
         Directory.CreateDirectory(Shared);

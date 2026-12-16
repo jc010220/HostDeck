@@ -173,6 +173,48 @@ public class SshIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Überschreiben ersetzt die Datei (atomar), übernimmt aber die Rechte der bisherigen – ein Skript bleibt ausführbar.
+    /// Den Ausgangsmodus setzt der Test direkt im Dateisystem und läuft daher nur gegen einen sshd auf diesem Rechner.
+    /// </summary>
+    [Fact]
+    public async Task Sftp_overwrite_keeps_the_permissions_of_the_previous_file()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var terminal = new SshTerminalSession(Endpoint(), new MemoryKnownHosts(), new SshSessionOptions { TrackWorkingDirectory = false });
+        await terminal.ConnectAsync(_ => HostKeyDecision.AcceptOnce, cancellationToken: ct);
+        await using var sftp = terminal.CreateSftp();
+        await sftp.ConnectAsync(ct);
+
+        var dir = SftpSession.Combine(sftp.HomeDirectory!, "hd-mode-" + Guid.NewGuid().ToString("N")[..8]);
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "needs a local Linux sshd");
+        await sftp.CreateDirectoryAsync(dir, ct);
+        var local = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(local.FullName, "deploy.sh");
+            await File.WriteAllTextAsync(file, "echo 1", ct);
+            await sftp.UploadAsync(file, dir, null, ct);
+            var remote = SftpSession.Combine(dir, "deploy.sh");
+            Assert.SkipUnless(File.Exists(remote), "the test sshd does not run on this machine");
+            if (!OperatingSystem.IsLinux()) return;
+            File.SetUnixFileMode(remote, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                                         | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+
+            await File.WriteAllTextAsync(file, "echo 2", ct);
+            await sftp.UploadAsync(file, dir, null, ct);
+
+            Assert.Equal("echo 2", await File.ReadAllTextAsync(remote, ct));
+            Assert.Equal("-rwxr-x---", Assert.Single(await sftp.ListAsync(dir, ct)).Permissions);
+        }
+        finally
+        {
+            foreach (var e in await sftp.ListAsync(dir, ct)) await sftp.DeleteAsync(e, ct);
+            await sftp.DeleteAsync(new RemoteEntry("", dir, true, false, 0, default, ""), ct);
+            local.Delete(true);
+        }
+    }
+
     private sealed class SyncProgress<T>(Action<T> action) : IProgress<T>
     {
         public void Report(T value) => action(value);

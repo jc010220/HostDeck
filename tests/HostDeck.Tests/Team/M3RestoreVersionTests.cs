@@ -138,6 +138,31 @@ public sealed class M3RestoreVersionTests : IDisposable
     }
 
     [Fact]
+    public async Task Restore_works_for_a_library_file_connected_before_the_resolved_file_was_recorded()
+    {
+        Seed(null, "a", "b");
+        var version = Path.Combine(_dir, "a-and-b.xml");
+        File.Copy(TeamFile, version);
+        var (vm, dialogs, _, store) = Create();
+        store.Location = Path.Combine(_dir, "alice", "hostdeck.db");
+        Assert.True(await vm.ConnectTeamLibraryAsync(TeamFile, false));
+        // Verbindung aus einer Version vor 1.0.35: kein gespeicherter Eintrag für die aufgelöste Datei
+        foreach (var key in store.Documents.Keys.Where(k => k.Contains("team-resolved-file", StringComparison.Ordinal)).ToList())
+            store.Documents.Remove(key, out _);
+        Assert.True(await vm.SyncTeamAsync(write: false, interactive: false));
+
+        vm.TeamContainer!.Remove(vm.TeamContainer.Children.OfType<ConnectionNode>().Single(c => c.Name == "b"));
+        vm.Persist();
+        Assert.True(await vm.SyncTeamAsync(write: true, interactive: false));
+        dialogs.FileToOpen = version;
+        dialogs.ConfirmAnswer = true;
+        await vm.RestoreLibraryVersionCommand.ExecuteAsync(null);
+
+        Assert.Empty(dialogs.Errors);
+        Assert.Equal(["a", "b"], Names(vm).Order());
+    }
+
+    [Fact]
     public async Task Restore_refuses_an_unsynced_file_change_even_if_the_path_matches()
     {
         Seed(null, "current");

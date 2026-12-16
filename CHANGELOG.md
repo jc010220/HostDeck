@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Hardening from pull request #3 (taken over into `main`) plus the fixes from its review.
+
+- **Shared libraries:** conflicts stay open until you choose a version; restore and RDP targets are checked again right
+  before use; failed saves are reported.
+- **Updates:** a pending update is bound to the source, account and consent it was found with; release assets are
+  attested and verified before publishing.
+- **Backups:** ownership and retention are isolated per database; encrypted fields are validated; restores recover safely.
+- **Machine policy:** invalid policies are reported; the security overview shows what the Linux session lock really covers.
+- Review fixes:
+  - **SFTP:** overwriting a file keeps its permissions (and owner, where the server allows it); uploads are pipelined
+    again; servers without atomic rename get a safe replace (the old file is set aside and put back if the replace
+    fails) instead of a misleading error.
+  - **Backups:** the backup list no longer hashes every backup on open – it checks size and time; a full hash is still
+    checked before a backup is deleted by retention.
+  - **SSH:** the stored password again answers common password prompts (e.g. `Please enter your password:`,
+    `user@host password:`, `LDAP Password:`, localized prompts); change and confirmation prompts and one-time codes
+    are still asked.
+  - **Shared libraries:** a library file shared with 1.2.6 clients keeps its backup policy readable for them (the old
+    `policy.json` is only ever raised, never lowered or newly created); restoring a version works for libraries
+    connected before 1.0.35; a single password that cannot be decrypted no longer blocks the whole library – it is
+    read and the affected entries are named, but nothing is saved to the file until the password is fixed.
+
 ## 1.2.6
 
 Security and stability release (security program M1–M6, see `docs/SECURITY_AUDIT.md` and `docs/ENTERPRISE_READINESS.md`).

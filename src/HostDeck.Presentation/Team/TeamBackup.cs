@@ -54,6 +54,43 @@ public static class TeamBackup
         policy.ChangedBy = Environment.UserName;
         var path = Path.Combine(folder, Path.GetFileName(teamFile) + ".policy.json");
         ReplaceAtomically(path, JsonSerializer.SerializeToUtf8Bytes(policy, Json));
+        UpdateLegacyPolicy(folder, policy);
+    }
+
+    /// <summary>
+    /// HostDeck bis 1.2.6 liest nur die gemeinsame <c>policy.json</c> und bereinigt danach. Solange diese Datei existiert
+    /// (Teams mit älteren Versionen), wird sie so angehoben, dass ältere Versionen nie weniger aufheben als die neue Regel
+    /// dieser Bibliothek: jeweils der größere Wert, Sicherungen an, wenn eine der beiden Regeln sie verlangt.
+    /// Sie wird nie neu angelegt und nie abgesenkt.
+    /// </summary>
+    private static void UpdateLegacyPolicy(string folder, TeamBackupPolicy policy)
+    {
+        var legacyPath = Path.Combine(folder, "policy.json");
+        if (!File.Exists(legacyPath)) return;
+        try
+        {
+            var legacy = JsonSerializer.Deserialize<TeamBackupPolicy>(File.ReadAllText(legacyPath)) ?? new();
+            static int Max(int a, int b) => Math.Max(a, b);
+            var merged = new TeamBackupPolicy
+            {
+                Enabled = legacy.Enabled || policy.Enabled,
+                KeepDaily = Max(legacy.KeepDaily, policy.KeepDaily),
+                KeepWeekly = Max(legacy.KeepWeekly, policy.KeepWeekly),
+                KeepMonthly = Max(legacy.KeepMonthly, policy.KeepMonthly),
+                KeepVersionsDays = Max(legacy.KeepVersionsDays, policy.KeepVersionsDays),
+                ChangedUtc = legacy.ChangedUtc,
+                ChangedBy = legacy.ChangedBy,
+            };
+            if (merged.Enabled == legacy.Enabled && merged.KeepDaily == legacy.KeepDaily && merged.KeepWeekly == legacy.KeepWeekly
+                && merged.KeepMonthly == legacy.KeepMonthly && merged.KeepVersionsDays == legacy.KeepVersionsDays) return;
+            merged.ChangedUtc = policy.ChangedUtc;
+            merged.ChangedBy = policy.ChangedBy;
+            ReplaceAtomically(legacyPath, JsonSerializer.SerializeToUtf8Bytes(merged, Json));
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            Services.AppLog.Error("Update shared backup policy for older HostDeck versions", ex);
+        }
     }
 
     /// <summary>Tages-/Wochen-/Monatssicherung anlegen, falls für heute noch keine existiert; danach aufräumen.</summary>

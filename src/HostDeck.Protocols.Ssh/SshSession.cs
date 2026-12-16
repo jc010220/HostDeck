@@ -397,13 +397,24 @@ internal sealed class KeyboardInteractiveResponder(string? storedPassword, Func<
         "push", "challenge", "response", "einmal", "bestätigungs", "sicherheitsschlüssel", "prüfcode",
     ];
 
-    // Nur bekannte, vollständige Passwortfragen. Zusätzliche Anweisungen oder unbekannte
-    // Kombinationen (etwa Passwort und ein zweiter Faktor) müssen vom Benutzer beantwortet werden.
+    // Wörter, die auf eine Passwortänderung bzw. -wiederholung hindeuten – nie automatisch beantworten.
+    private static readonly string[] ChangeMarkers =
+    [
+        "new", "again", "retype", "re-enter", "reenter", "confirm", "repeat", "current", "old", "expired", "change",
+        "neues", "neue", "wiederholen", "bestätigen", "altes", "aktuelles", "abgelaufen", "ändern",
+    ];
+
+    // Nur bekannte Formen einer Passwortfrage: optional „Benutzer@Host“, eine höfliche Aufforderung („Please enter your“),
+    // eine Kontoart („LDAP“, „Domain“), „für Benutzer“ und ein kurzer Klammerzusatz („(LDAP)“). Zusätzliche Anweisungen
+    // oder Kombinationen (etwa Passwort und ein zweiter Faktor) muss weiterhin der Benutzer beantworten.
     private static readonly Regex PasswordPrompt = new(
-        @"\A(?:\([\w.\\-]+@[\w.-]+\) +|[\w.\\-]+@[\w.-]+'s +)?" +
-        @"(?:(?:enter (?:your )?)?password|passwort|kennwort|mot de passe|contraseña|senha|wachtwoord|lösenord|" +
+        @"\A(?:\([\w.\\-]+@[\w.-]+\) +|\[[\w.\\-]+@[\w.-]+\] +|[\w.\\-]+@[\w.-]+(?:'s)? +)?" +
+        @"(?:please +)?(?:(?:enter|type|provide|input) +(?:your +|the +)?)?" +
+        @"(?:(?:unix|ldap|kerberos|domain|ad|account|login|user|ssh|system|network|windows|radius) +)?" +
+        @"(?:password|passwort|kennwort|mot de passe|contraseña|senha|wachtwoord|lösenord|" +
         @"hasło|haslo|пароль|parola|salasana|adgangskode|jelszó|heslo|密码|密碼|パスワード|비밀번호)" +
-        @"(?: (?:for|für) [\w.\\-]+(?:@[\w.-]+)?)? *[:：]?\z",
+        @"(?: +(?:for|für|of|pour|para) +[\w.\\-]+(?:@[\w.-]+)?)?" +
+        @"(?: *\([\w .@\\-]{1,40}\))? *[:：]?\z",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>Ordnet eine Server-Frage ein. Im Zweifel <see cref="KeyboardInteractivePromptKind.Other"/>.</summary>
@@ -411,7 +422,7 @@ internal sealed class KeyboardInteractiveResponder(string? storedPassword, Func<
     {
         var text = (request ?? "").Trim().ToLowerInvariant();
         if (OneTimeMarkers.Any(m => ContainsWord(text, m))) return KeyboardInteractivePromptKind.OneTimeCode;
-        if (echoed || !PasswordPrompt.IsMatch(text)) return KeyboardInteractivePromptKind.Other;
+        if (echoed || ChangeMarkers.Any(m => ContainsWord(text, m)) || !PasswordPrompt.IsMatch(text)) return KeyboardInteractivePromptKind.Other;
         return KeyboardInteractivePromptKind.Password;
     }
 

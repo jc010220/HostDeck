@@ -13,7 +13,21 @@ public sealed record TeamSnapshot(
     string Hash,
     string? Password,
     bool PasswordWasEntered,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>
+    /// Gespeicherte Passwörter, die nicht entschlüsselt werden konnten (Eintrag und Feld). Sie sind im gelesenen Baum leer –
+    /// ein Zurückschreiben würde sie für alle löschen. Lesen bleibt möglich, Schreiben nicht.
+    /// </summary>
+    public IReadOnlyList<string> UnreadableSecrets { get; init; } = [];
+
+    /// <summary>Kurzer Hinweis für Status und Dialoge (null = alles lesbar).</summary>
+    public string? UnreadableSecretsMessage => UnreadableSecrets.Count == 0 ? null
+        : $"{UnreadableSecrets.Count} stored password(s) in the library file could not be decrypted. HostDeck does not save to " +
+          "this file until they are fixed (e.g. re-enter them in mRemoteNG), because saving would erase them for everyone:\n\n" +
+          string.Join("\n", UnreadableSecrets.Take(10).Select(s => "• " + s)) +
+          (UnreadableSecrets.Count > 10 ? $"\n… and {UnreadableSecrets.Count - 10} more" : "");
+}
 
 /// <summary>Die Datei wurde zwischen Lesen und Schreiben von jemand anderem geändert ⇒ neu zusammenführen.</summary>
 public sealed class TeamFileChangedException() : Exception("The team file has been changed in the meantime.");
@@ -76,9 +90,11 @@ public static class TeamLibraryFile
             MasterPasswordProvider = askPassword is null ? null : r => entered = askPassword(r),
         });
         var result = importer.Import(content, Path.GetFileName(path));
-        EnsureSecretsReadable(result);
         var password = entered ?? (result.File.CustomMasterPassword ? knownPassword : null);
-        return new TeamSnapshot(result.Tree.Root.Children.ToList(), result.File, HashOf(bytes), password, entered is not null, result.Warnings);
+        return new TeamSnapshot(result.Tree.Root.Children.ToList(), result.File, HashOf(bytes), password, entered is not null, result.Warnings)
+        {
+            UnreadableSecrets = UnreadableSecretsOf(result),
+        };
     }
 
     /// <summary>
@@ -147,6 +163,16 @@ public static class TeamLibraryFile
             throw;
         }
         return (HashOf(bytes), written);
+    }
+
+    private static IReadOnlyList<string> UnreadableSecretsOf(ConfConsImportResult result)
+    {
+        if (result.Statistics.SecretsFailed == 0) return [];
+        // Warnung des Importers: „Pfad: Feld could not be decrypted (Grund) – field left empty.“ ⇒ nur Pfad und Feld zeigen
+        var lines = result.Warnings.Where(w => w.Contains(" could not be decrypted", StringComparison.Ordinal))
+            .Select(w => w[..w.IndexOf(" could not be decrypted", StringComparison.Ordinal)]).ToList();
+        return lines.Count == result.Statistics.SecretsFailed ? lines
+            : [.. lines, .. Enumerable.Repeat("(entry not named)", Math.Max(0, result.Statistics.SecretsFailed - lines.Count))];
     }
 
     private static void EnsureSecretsReadable(ConfConsImportResult result)

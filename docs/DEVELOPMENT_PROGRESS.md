@@ -35,7 +35,7 @@
 
 ## Current task
 
-- None. Latest releases: `v1.2.7` and `linux-v1.2.7` (see below); 1.2.6 was built from `9b22b9b`.
+- None. Latest releases: `v1.2.8` and `linux-v1.2.8` (see below); 1.2.7 was built from `dd91669`, 1.2.6 from `9b22b9b`.
 - Pull request #3 (`fix/team-sync-conflicts`) is merged into `main` (merge commit `28e942e`). The 8 findings from its
   review are fixed on `main` (CHANGELOG 1.2.7), each with a test that was shown to fail without the fix:
   - SFTP replace keeps permissions/owner: `SshIntegrationTests.Sftp_overwrite_keeps_the_permissions_of_the_previous_file`.
@@ -62,6 +62,12 @@
   - Personal favorites in libraries (`Team/PersonalFavoriteTests.cs`), drop line in the middle of the gap (`DropLineTests`),
     two-state editor checkboxes on Windows (`EditorCheckBoxTests`), no container recycling in the Windows tree.
   - Windows/Linux UI changes are checked by build (and XAML checks) only – no interactive run in this environment.
+- Version 1.2.8 (owner's request) is published: `v1.2.8` and `linux-v1.2.8`, both from `7a1a2ad`, both workflows green.
+  - Checked from this session over the REST API: both tags point to `7a1a2ad`, `releases/latest` is `v1.2.8`, no draft or
+    prerelease; every asset's GitHub SHA-256 digest matches the published checksum list, and each asset (incl. the feed
+    files and checksum lists) has one build-provenance attestation.
+  - Downloaded and recomputed: `RELEASES`, `releases.win.json`, `releases.linux.json`, `hostdeck_1.2.8_amd64.deb` – all match.
+  - Not done here: `gh attestation verify` (needs Sigstore hosts that this session's network does not allow).
 
 ## Open tasks
 

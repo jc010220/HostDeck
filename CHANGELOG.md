@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Terminal – paste after Ctrl+V:** pasting could put `^[[200~text~` into the shell line (Windows and Linux). Cause:
+  with "Ctrl+V pastes" turned off (the default), Ctrl+V sends ^V to the server, which bash (and the tty, vim) take as
+  "insert the next character literally". The next paste – Ctrl+Shift+V, Shift+Insert, right click – then started with
+  the escape character of the bracketed-paste marker, which was inserted literally. HostDeck now notices the pending ^V
+  and sends the first pasted character ahead of the marker, so the text arrives as if typed. Without a pending ^V
+  nothing changes.
+
 ## 1.2.8
 
 - **Updates:** when the update server cannot be reached (no network, DNS, VPN or proxy), the message now says so. The

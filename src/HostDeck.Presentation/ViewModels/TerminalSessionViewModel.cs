@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HostDeck.Core.Model;
 using HostDeck.Presentation.Services;
+using HostDeck.Presentation.Terminal;
 using HostDeck.Protocols.Ssh;
 using Renci.SshNet.Common;
 
@@ -392,7 +393,18 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
     }
 
     /// <summary>Direkt an diese Session senden (auch von Multi-Exec und Makros genutzt).</summary>
-    public void Send(string data) => _session?.SendInput(data);
+    public void Send(string data)
+    {
+        if (_session is not { } session) return;
+        session.SendInput(data);
+        QuotedInsertPending = PastePolicy.QuotedInsertPendingAfter(QuotedInsertPending, data);
+    }
+
+    /// <summary>
+    /// Zuletzt ging ein einzelnes ^V an den Server (z. B. Strg+V ohne „Strg+V fügt ein“) – die Gegenseite nimmt das nächste
+    /// Zeichen wörtlich. Einfügen berücksichtigt das (<see cref="PastePolicy.SplitAfterQuotedInsert"/>).
+    /// </summary>
+    public bool QuotedInsertPending { get; private set; }
 
     public void Resize(uint columns, uint rows)
     {
@@ -412,6 +424,7 @@ public sealed partial class TerminalSessionViewModel : ObservableObject, IAsyncD
 
     private void SetState(SessionState state) => OnUi(() =>
     {
+        if (state == SessionState.Connected) QuotedInsertPending = false; // neue Verbindung, neue Shell
         _tab.State = state;
         OnPropertyChanged(nameof(IsConnected));
     });

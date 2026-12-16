@@ -196,7 +196,7 @@ public sealed class TerminalView : Panel, IDisposable
         }
         if (recipients != TerminalOptions.Recipients(_terminal)) return;
         _control.ScrollToBottom();
-        _terminal.OnUserInput(PastePolicy.ToTerminalInput(toSend, _emulator.BracketedPaste));
+        _terminal.OnUserInput(PastePolicy.ToTerminalInput(toSend, _emulator.BracketedPaste, _terminal.QuotedInsertPending));
         FocusTerminal();
     }
 

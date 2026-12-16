@@ -104,19 +104,24 @@
 - Windows UI paths are tested only through the view models. There is no interactive Windows run.
 - HD-07 has no red baseline test.
 - HD-13 signing is BLOCKED (no certificate).
-- **Reported by the owner (2026-12, not yet analysed):** pasting into an SSH terminal (Ubuntu target, bash) sometimes shows the
-  bracketed-paste markers literally, e.g. `^[[200~docker logs web~`. "Sometimes" only. Seen on **Windows**, pasted with a
-  **keyboard shortcut**; unknown whether a command was still running.
-  - Windows path: `TerminalView.Paste` (C#) posts `{t:'paste'}` to WebView2; `terminal.js` calls `term.paste()`, which wraps
-    the text according to xterm.js' own mode 2004 state – i.e. the state of the output already rendered, not of the remote side
-    right now. Leading suspect: a race – paste arrives while bash has already left readline (Enter pressed, `ESC[?2004l` not yet
-    rendered) or before the next prompt re-enables it; the tty then echoes the markers as typeahead.
-  - Meaning: HostDeck wrapped the paste in `ESC[200~ … ESC[201~` while the remote side was not in bracketed-paste mode.
-  - Suspects: mode 2004 state out of sync (e.g. paste while a command is still running or right after a program/shell switched
-    2004 off; state not reset on reconnect/nested ssh), or a race between the remote's `ESC[?2004l` and the paste.
-  - Where to look: `TerminalEmulator.BracketedPaste` (Linux, `src/HostDeck.Terminal/TerminalEmulator.cs`), xterm.js paste path (Windows),
-    paste handling in `TerminalSessionViewModel` / `PastePolicy`.
-  - Next: reproduce, then add a regression test.
+- **Bracketed-paste markers in the shell line (reported by the owner, 2026-12): analysed and fixed (CHANGELOG, Unreleased).**
+  - Symptom: `^[[200~docker logs web~` after pasting on Windows with a keyboard shortcut, "sometimes".
+  - Cause (reproduced with bash 5.2 in a pty and over the test sshd): a single ^V was sent right before the paste.
+    bash's quoted-insert (and the tty's lnext) takes the next character literally – the ESC of `ESC[200~` – so `^[[200~`
+    and the text land in the line, and the unbound `ESC[201~` leaves a `~`. Ctrl+V sends ^V when "Ctrl+V pastes" is off
+    (the default), so Ctrl+V followed by Ctrl+Shift+V / Shift+Insert / right click gives exactly this. Same path on Linux.
+  - Ruled out: pasting while a command runs shows both markers (`^[[200~…^[[201~`), not the reported trailing `~`.
+  - Fix: `TerminalSessionViewModel.QuotedInsertPending` follows everything sent (`PastePolicy.QuotedInsertPendingAfter`;
+    ^V^V closes it again; reset on connect). With a pending ^V the first pasted character goes ahead without brackets,
+    the rest stays bracketed (`PastePolicy.SplitAfterQuotedInsert`, `ToTerminalInput(text, bracketed, pending)`).
+    Windows: `TerminalView.Paste` posts `{t:'paste', d, lead}`; `terminal.js` sends `lead` as input and pastes the rest
+    if xterm.js is in mode 2004, otherwise pastes `lead + d`. Linux: `Controls/TerminalView.PasteAsync`.
+  - Tests: `Presentation/QuotedInsertPasteTests.cs` (state, split, surrogates), `Ssh/QuotedInsertPasteIntegrationTests.cs`
+    (real bash over the test sshd: shows the old symptom with the old framing, then the fixed path). Counter-proofs:
+    without the split 4 tests fail (bash shows `^[[200~echo hd-paste-$((6*7))~`); without the tracking in `Send` the
+    integration test fails.
+  - `terminal.js` checked in headless Chromium with the bundled xterm.js (mode 2004 on/off, with/without lead); there is
+    no automated JS test in the suite. No interactive Windows run.
 
 ## Test environment
 
@@ -134,6 +139,7 @@
 ## Test results (last run)
 
 - `dotnet test --project tests/HostDeck.Tests` with both sshd instances (final, 1.2.8): 767 total, 763 passed, 4 skipped (VNC server not configured), 0 failed.
+- After the bracketed-paste fix, with both sshd instances: 779 total, 775 passed, 4 skipped (VNC), 0 failed.
 - After PR #3 and the review fixes (1.2.7): 738 total, 734 passed, 4 skipped.
 - Earlier (final, 1.2.6): 634 total, 630 passed, 4 skipped.
 - Windows build (Debug, `EnableWindowsTargeting`) and Linux build (Release): 0 warnings, 0 errors.

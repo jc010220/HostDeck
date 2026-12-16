@@ -110,10 +110,17 @@
   document.getElementById('searchPrev').onclick = () => search.findPrevious(input.value, opts);
   document.getElementById('searchClose').onclick = closeSearch;
 
+  // Einfügen (respektiert Bracketed-Paste). lead: nach einem einzelnen ^V nimmt die Gegenseite das nächste Zeichen wörtlich –
+  // wäre das das ESC von ESC[200~, stünde „^[[200~text~“ in der Zeile. Daher geht lead ungerahmt vorweg, der Rest eingerahmt.
+  function pasteText(d, lead) {
+    if (lead && term.modes.bracketedPasteMode) { send({ t: 'i', d: lead }); if (d) term.paste(d); return; }
+    term.paste(lead + d);
+  }
+
   function onMessage(m) {
     switch (m.t) {
       case 'o': term.write(m.d); break;
-      case 'paste': term.paste(m.d); break;                       // respektiert Bracketed-Paste
+      case 'paste': pasteText(m.d || '', m.lead || ''); break;
       case 'theme': term.options.theme = themes[m.theme] || themes.dark; document.body.style.background = term.options.theme.background; break;
       case 'font': term.options.fontSize = m.size; doFit(); break;
       case 'focus': term.focus(); break;

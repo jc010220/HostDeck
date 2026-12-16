@@ -71,7 +71,11 @@ public sealed class TerminalView : Border
         var multiExec = recipients is not null;
         var decision = PastePolicy.Prepare(Clipboard.GetText(), multiExec, ConfirmMultiLinePaste());
         var text = decision.NeedsConfirmation ? ConfirmPaste(decision, recipients) : decision.Text;
-        if (text is not null && recipients == Recipients(_terminal)) Post(new { t = "paste", d = text.Replace("\r\n", "\r") });
+        if (text is null || recipients != Recipients(_terminal)) return;
+        // Nach einem offenen ^V geht das erste Zeichen ungerahmt vorweg (sonst stünde „^[[200~text~“ in der Zeile);
+        // ob eingerahmt wird, entscheidet xterm.js nach seinem Bracketed-Paste-Modus.
+        var (lead, rest) = PastePolicy.SplitAfterQuotedInsert(PastePolicy.ToTerminalInput(text), _terminal?.QuotedInsertPending == true);
+        Post(new { t = "paste", d = rest, lead });
     }
 
     /// <summary>Menü wie bei PuTTY/mRemoteNG – nur die nützlichen Einträge.</summary>

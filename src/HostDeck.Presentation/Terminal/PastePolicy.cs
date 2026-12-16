@@ -48,11 +48,40 @@ public static class PastePolicy
     /// <summary>Was das Terminal sendet: Zeilenumbrüche als CR (Enter), wie xterm.js <c>paste()</c>.</summary>
     public static string ToTerminalInput(string text) => Clean(text).Replace("\r\n", "\r").Replace('\n', '\r');
 
-    /// <summary>Für Terminals im Bracketed-Paste-Modus (DECSET 2004): Text einrahmen, damit die Shell nichts sofort ausführt.</summary>
-    public static string ToTerminalInput(string text, bool bracketedPaste)
+    /// <summary>
+    /// Für Terminals im Bracketed-Paste-Modus (DECSET 2004): Text einrahmen, damit die Shell nichts sofort ausführt.
+    /// <paramref name="quotedInsertPending"/>: zuletzt ging ein einzelnes ^V an den Server (siehe <see cref="SplitAfterQuotedInsert"/>).
+    /// </summary>
+    public static string ToTerminalInput(string text, bool bracketedPaste, bool quotedInsertPending = false)
     {
         var data = ToTerminalInput(text);
-        return bracketedPaste ? "\u001b[200~" + data + "\u001b[201~" : data;
+        if (!bracketedPaste) return data;
+        var (lead, rest) = SplitAfterQuotedInsert(data, quotedInsertPending);
+        return rest.Length == 0 ? lead : lead + "\u001b[200~" + rest + "\u001b[201~";
+    }
+
+    /// <summary>
+    /// Nach einem einzelnen ^V (bash/readline „quoted-insert“, tty „lnext“, vim „wörtlich“) nimmt die Gegenseite das nächste
+    /// Zeichen wörtlich. Wäre das das ESC von <c>ESC[200~</c>, stünde „^[[200~text~“ in der Zeile (Fehlerbild unter Windows
+    /// und Linux: Strg+V ohne „Strg+V fügt ein“ schickt ^V, danach Einfügen per Strg+Umschalt+V/Rechtsklick).
+    /// Daher geht das erste Zeichen ungerahmt vorweg (es wird wie getippt eingefügt), der Rest eingerahmt.
+    /// </summary>
+    /// <returns>Lead: ungerahmt vorweg (leer, wenn kein ^V offen ist), Tail: wie üblich einzurahmen.</returns>
+    public static (string Lead, string Tail) SplitAfterQuotedInsert(string data, bool quotedInsertPending)
+    {
+        if (!quotedInsertPending || data.Length == 0) return ("", data);
+        var length = data.Length > 1 && char.IsHighSurrogate(data[0]) && char.IsLowSurrogate(data[1]) ? 2 : 1;
+        return (data[..length], data[length..]);
+    }
+
+    /// <summary>
+    /// Ist nach dieser Eingabe ein ^V offen, d. h. nimmt die Gegenseite das nächste Zeichen wörtlich?
+    /// ^V^V ist ein wörtliches ^V und schließt wieder ab.
+    /// </summary>
+    public static bool QuotedInsertPendingAfter(bool pending, string data)
+    {
+        foreach (var c in data) pending = !pending && c == '\u0016';
+        return pending;
     }
 
     /// <summary>Bracketed-Paste-Markierungen entfernen – auch ohne Rückfrage.</summary>

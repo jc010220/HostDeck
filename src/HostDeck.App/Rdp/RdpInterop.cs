@@ -62,13 +62,35 @@ internal interface IMsRdpClientNonScriptable5
     [return: MarshalAs(UnmanagedType.VariantBool)] bool GetRedirectDynamicDrives();
     void SetRedirectDynamicDevices([MarshalAs(UnmanagedType.VariantBool)] bool value);
     [return: MarshalAs(UnmanagedType.VariantBool)] bool GetRedirectDynamicDevices();
-    [return: MarshalAs(UnmanagedType.IDispatch)] object GetDeviceCollection();
-    [return: MarshalAs(UnmanagedType.IDispatch)] object GetDriveCollection();
+    // Beide Sammlungen sind reine IUnknown-Schnittstellen (kein IDispatch) ⇒ nur typisiert verwendbar
+    [return: MarshalAs(UnmanagedType.IUnknown)] object GetDeviceCollection();
+    [return: MarshalAs(UnmanagedType.Interface)] IMsRdpDriveCollection GetDriveCollection();
     // IMsRdpClientNonScriptable4
     void SetWarnAboutSendingCredentials([MarshalAs(UnmanagedType.VariantBool)] bool value);
     [return: MarshalAs(UnmanagedType.VariantBool)] bool GetWarnAboutSendingCredentials();
     void SetWarnAboutClipboardRedirection([MarshalAs(UnmanagedType.VariantBool)] bool value);
     [return: MarshalAs(UnmanagedType.VariantBool)] bool GetWarnAboutClipboardRedirection();
+}
+
+/// <summary>
+/// IMsRdpDriveCollection (mstsax.idl, Windows Vista): IUnknown, nicht dual – Late Binding per Name schlägt fehl
+/// („COM target does not implement IDispatch“). Reihenfolge: RescanDrives, get_DriveByIndex, get_DriveCount.
+/// </summary>
+[ComImport, Guid("7FF17599-DA2C-4677-AD35-F60C04FE1585"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMsRdpDriveCollection
+{
+    void RescanDrives([MarshalAs(UnmanagedType.VariantBool)] bool dynamicRedirection);
+    [return: MarshalAs(UnmanagedType.Interface)] IMsRdpDrive GetDriveByIndex(uint index);
+    uint GetDriveCount();
+}
+
+/// <summary>IMsRdpDrive (mstsax.idl): IUnknown. Reihenfolge: get_Name, put_RedirectionState, get_RedirectionState.</summary>
+[ComImport, Guid("D28B5458-F694-47A8-8E61-40356A767E46"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMsRdpDrive
+{
+    [return: MarshalAs(UnmanagedType.BStr)] string GetName();
+    void SetRedirectionState([MarshalAs(UnmanagedType.VariantBool)] bool value);
+    [return: MarshalAs(UnmanagedType.VariantBool)] bool GetRedirectionState();
 }
 
 [ComImport, Guid("302D8188-0052-4807-806A-362B628F9AC5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

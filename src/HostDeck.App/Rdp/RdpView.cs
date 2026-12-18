@@ -379,7 +379,7 @@ public sealed class RdpView : Grid
     /// </summary>
     private void ApplyDriveSelection(RdpAxHost host)
     {
-        if (_plan is not { DriveMode: RdpDiskDrives.Local or RdpDiskDrives.Custom } plan || host.Ocx is not IMsRdpClientNonScriptable5 ns) return;
+        if (_plan is not { DriveMode: RdpDiskDrives.Local or RdpDiskDrives.Custom } plan) return;
         try
         {
             var fixedDrives = new HashSet<char>();
@@ -390,22 +390,15 @@ public sealed class RdpView : Grid
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
-            var drives = ns.GetDriveCollection();
-            var count = Convert.ToInt32(Dispatch.Get(drives, "DriveCount"));
-            var shared = new List<string>();
-            for (var i = 0; i < count; i++)
-            {
-                var drive = drives.GetType().InvokeMember("DriveByIndex", System.Reflection.BindingFlags.GetProperty, null, drives, [(uint)i])!;
-                var name = Dispatch.Get(drive, "Name") as string ?? "";
-                if (plan.RedirectsDrive(name, fixedDrives.Contains) is not { } redirect) continue;
-                Dispatch.TrySet(drive, "RedirectionState", redirect);
-                if (redirect) shared.Add(name.Trim());
-            }
+            var drives = RdpDriveSelection.Apply(host.Ocx, name => plan.RedirectsDrive(name, fixedDrives.Contains));
+            var shared = drives.Where(d => d.Shared).Select(d => d.Name).ToList();
             HostDeck.Desktop.Log.Info($"RDP drives for {plan.Server}: {(shared.Count > 0 ? string.Join(" ", shared) : "none")} ({plan.DriveMode})");
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or System.Reflection.TargetInvocationException or MissingMethodException)
+        catch (Exception ex)
         {
-            HostDeck.Desktop.Log.Error($"RDP drive selection {plan.Server}", ex);
+            // Darf die Verbindung nie verhindern. Sicherer Ausfall: bei Local/Custom ist „alle Laufwerke“ aus, ohne
+            // Auswahl wird also nichts freigegeben.
+            HostDeck.Desktop.Log.Error($"RDP drive selection {plan.Server} – no drives shared", ex);
         }
     }
 

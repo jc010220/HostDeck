@@ -18,6 +18,11 @@
     <ProjectReference Include="..\..\src\HostDeck.Desktop\HostDeck.Desktop.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- RDP-Interop der Windows-App: unter Windows gegen das echte mstscax-Control geprüft (Rdp/RdpDriveInteropTests) -->
+    <Compile Include="..\..\src\HostDeck.App\Rdp\RdpInterop.cs" Link="Rdp\Linked\RdpInterop.cs" />
+    <Compile Include="..\..\src\HostDeck.App\Rdp\RdpDriveSelection.cs" Link="Rdp\Linked\RdpDriveSelection.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

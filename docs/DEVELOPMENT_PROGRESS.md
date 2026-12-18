@@ -99,6 +99,15 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
+- Bug reported by the owner after 1.2.11 (screenshot): RDP "could not be started (client version 11): COM target does
+  not implement IDispatch". Cause: `RdpView.ApplyDriveSelection` (since 1.2.9, only for drive mode Local/Custom) used
+  late binding (`Dispatch.Get`/`InvokeMember`) on `IMsRdpDriveCollection`/`IMsRdpDrive`, which are IUnknown-only
+  (mstsax.idl; cross-checked with Devolutions MsRdpEx's generated interop), and the exception type was not caught, so
+  `Apply` failed before Connect. Fix: typed interfaces in `RdpInterop.cs`, `GetDriveCollection` returns
+  `IMsRdpDriveCollection`, logic moved to `Rdp/RdpDriveSelection.cs`; any failure there is logged and the connection
+  continues (no drives shared, because `RedirectDrives` is off for Local/Custom). Test: `Rdp/RdpDriveInteropTests`
+  links both files into the test project and runs on Windows only (CI windows-latest) against the real mstscax control:
+  late binding fails (old cause), typed read/set works. Skipped on Linux.
 - Version 1.2.11 (owner's request) is published: `v1.2.11` and `linux-v1.2.11`, both from `2e34c4c`, both workflows green
   (runs 50318304344, 50318309528). Contents: personal drives, display, audio, clipboard, printers and Windows keys in
   shared libraries (below). Checked as for 1.2.10: tags, `releases/latest` = `v1.2.11`, no draft/prerelease, all asset

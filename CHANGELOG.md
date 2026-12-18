@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fix: RDP connections with "Local hard drives" or "Selected drives …" did not start on Windows** ("COM target does
+  not implement IDispatch", since 1.2.9). The drive list of the Windows RDP control is now used through its real
+  (non-scriptable) interfaces. If the drive selection ever fails, the connection still starts and no drives are shared;
+  the reason is written to the log.
+
 ## 1.2.11
 
 - **Drive sharing in shared libraries is personal**, like favorites: which of your own drives you share with an RDP host

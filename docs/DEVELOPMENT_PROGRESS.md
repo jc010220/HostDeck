@@ -35,7 +35,7 @@
 
 ## Current task
 
-- None. Latest releases: `v1.2.9` and `linux-v1.2.9` (see below); 1.2.8 was built from `7a1a2ad`, 1.2.7 from `dd91669`, 1.2.6 from `9b22b9b`.
+- None. Latest releases: `v1.2.10` and `linux-v1.2.10` (see below); 1.2.9 was built from `3859e1c`, 1.2.8 from `7a1a2ad`, 1.2.7 from `dd91669`, 1.2.6 from `9b22b9b`.
 - Pull request #3 (`fix/team-sync-conflicts`) is merged into `main` (merge commit `28e942e`). The 8 findings from its
   review are fixed on `main` (CHANGELOG 1.2.7), each with a test that was shown to fail without the fix:
   - SFTP replace keeps permissions/owner: `SshIntegrationTests.Sftp_overwrite_keeps_the_permissions_of_the_previous_file`.
@@ -99,6 +99,10 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
+- Version 1.2.10 (owner's request) is published: `v1.2.10` and `linux-v1.2.10`, both from `dc46e82`, both workflows green.
+  Contents: drives of this PC to tick for "Selected drives". Checked as for 1.2.9: tags, `releases/latest` = `v1.2.10`,
+  no draft/prerelease, all asset digests match the checksum lists, one attestation per asset (13), `RELEASES`, both feed
+  files and the `.deb` downloaded and recomputed – all match. `gh attestation verify` not run here (Sigstore hosts blocked).
 - Version 1.2.9 (owner's request) is published: `v1.2.9` and `linux-v1.2.9`, both from `3859e1c`, both workflows green.
   Contents: paste after a pending ^V, RDP drive sharing (both below). Checked over the REST API as for 1.2.8: tags,
   `releases/latest` = `v1.2.9`, no draft/prerelease, every asset digest matches the checksum lists, one attestation per

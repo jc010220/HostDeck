@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.11
 
 - **Drive sharing in shared libraries is personal**, like favorites: which of your own drives you share with an RDP host
   is your choice and no longer a change for the team – it is not written to the library file and stays with you after

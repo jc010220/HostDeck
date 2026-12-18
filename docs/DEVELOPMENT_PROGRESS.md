@@ -99,7 +99,7 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
-- RDP drive sharing (owner's request, CHANGELOG Unreleased): the editor offers "Selected drives …" with a letter field
+- RDP drive sharing (owner's request, released in 1.2.9): the editor offers "Selected drives …" with a letter field
   (validated, stored as `C,D`, an unchanged imported value is kept), a platform hint and bulk copy. On Windows "Local"
   now means fixed drives only (per-drive `RedirectionState`, as mRemoteNG's `SetDriveRedirection`), "All" sets
   `RedirectDrives` + dynamic drives; the selection is applied before `Connect` and again on `OnConnecting`
@@ -113,7 +113,7 @@
 - Windows UI paths are tested only through the view models. There is no interactive Windows run.
 - HD-07 has no red baseline test.
 - HD-13 signing is BLOCKED (no certificate).
-- **Bracketed-paste markers in the shell line (reported by the owner, 2026-12): analysed and fixed (CHANGELOG, Unreleased).**
+- **Bracketed-paste markers in the shell line (reported by the owner, 2026-12): analysed and fixed (released in 1.2.9).**
   - Symptom: `^[[200~docker logs web~` after pasting on Windows with a keyboard shortcut, "sometimes".
   - Cause (reproduced with bash 5.2 in a pty and over the test sshd): a single ^V was sent right before the paste.
     bash's quoted-insert (and the tty's lnext) takes the next character literally – the ESC of `ESC[200~` – so `^[[200~`

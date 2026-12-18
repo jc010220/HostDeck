@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.9
 
 - **Terminal – paste after Ctrl+V:** pasting could put `^[[200~text~` into the shell line (Windows and Linux). Cause:
   with "Ctrl+V pastes" turned off (the default), Ctrl+V sends ^V to the server, which bash (and the tty, vim) take as

@@ -113,7 +113,7 @@
   checks) fails 5. Not run against a real Windows RDP client in this environment.
 - After the drive change, with both sshd instances: 803 total, 799 passed, 4 skipped (VNC), 0 failed.
 
-- RDP "Selected drives …" (owner's request, CHANGELOG Unreleased): `ConnectionEditorViewModel.DriveChoices` lists this PC's
+- RDP "Selected drives …" (owner's request, released in 1.2.10): `ConnectionEditorViewModel.DriveChoices` lists this PC's
   drives (Windows, `DriveInfo`) plus saved letters missing here; `DriveChoice.IsChecked` edits `DriveLetters`, typing
   updates the ticks. Linux shows no list. Tests in `Presentation/DriveEditorTests.cs` (5 new); counter-proof (ticks
   without effect, no refresh) fails 4. Full suite with sshd: 808 total, 804 passed, 4 skipped (VNC), 0 failed.

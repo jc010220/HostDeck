@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.10
 
 - **RDP – "Selected drives …" lists this PC's drives to tick** (Windows), like the Windows Remote Desktop client:
   e.g. "C: (local disk)", "E: (USB)". Ticking fills in the letters, no typing needed. Letters already saved for a drive

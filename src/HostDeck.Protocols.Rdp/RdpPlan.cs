@@ -37,7 +37,7 @@ public sealed record RdpNonScriptable(
 /// Vollständige, geprüfte Beschreibung einer RDP-Verbindung – unabhängig vom ActiveX-Control und
 /// damit plattformneutral testbar. Die Windows-Seite wendet den Plan nur noch mechanisch an.
 /// </summary>
-public sealed class RdpPlan
+public sealed partial class RdpPlan
 {
     public required string Server { get; init; }
     public required int Port { get; init; }
@@ -75,15 +75,33 @@ public sealed class RdpPlan
     /// </summary>
     public bool? RedirectsDrive(string driveName, Func<char, bool> isFixedDrive)
     {
-        var letter = (driveName ?? "").Trim().TrimEnd(':', '\\', ' ').ToUpperInvariant();
-        if (letter.Length != 1 || !char.IsAsciiLetter(letter[0])) return DriveMode is RdpDiskDrives.Local or RdpDiskDrives.Custom ? false : null;
+        if (DriveLetterOf(driveName) is not { } l) return DriveMode is RdpDiskDrives.Local or RdpDiskDrives.Custom ? false : null;
+        var letter = l.ToString();
         return DriveMode switch
         {
             RdpDiskDrives.Custom => RedirectDriveLetters.Contains(letter),
-            RdpDiskDrives.Local => isFixedDrive(letter[0]),
+            RdpDiskDrives.Local => isFixedDrive(l),
             _ => null,
         };
     }
+
+    /// <summary>
+    /// Laufwerksbuchstabe aus dem Namen, den das RDP-Control meldet: „C:“, „C:\“, „C“ oder mit Bezeichnung wie
+    /// „Windows (C:)“ / „Lokaler Datenträger (C:)“. Nicht erkennbar ⇒ null.
+    /// </summary>
+    public static char? DriveLetterOf(string? driveName)
+    {
+        var name = (driveName ?? "").Trim();
+        if (DriveLabelRegex().Match(name) is { Success: true } labeled) return char.ToUpperInvariant(labeled.Groups[1].Value[0]);
+        if (PlainDriveRegex().Match(name) is { Success: true } plain) return char.ToUpperInvariant(plain.Groups[1].Value[0]);
+        return null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\(([A-Za-z]):\\?\)\s*$")]
+    private static partial System.Text.RegularExpressions.Regex DriveLabelRegex();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^([A-Za-z])(?::\\?)?(?:\s|$)")]
+    private static partial System.Text.RegularExpressions.Regex PlainDriveRegex();
 
     public override string ToString() => $"{UserName}@{Server}:{Port} ({Properties.Count} properties)";
 }

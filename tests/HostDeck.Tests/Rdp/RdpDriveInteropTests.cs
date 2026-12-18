@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using HostDeck.App.Rdp;
+using HostDeck.Protocols.Rdp;
 
 namespace HostDeck.Tests.Rdp;
 
@@ -74,6 +75,13 @@ public sealed class RdpDriveInteropTests
         Assert.NotNull(result.LateBinding);                                         // per Name geht es nicht (alter Fehler)
         Assert.NotEmpty(result.All);                                                // Windows hat immer mindestens C:
         Assert.All(result.All, d => Assert.False(string.IsNullOrWhiteSpace(d.Name)));
+        // Jeder gemeldete Name ergibt den richtigen Buchstaben (Format des Controls, z. B. „C:“ oder „Windows (C:)“)
+        var names = string.Join(" | ", result.All.Select(d => d.Name));
+        var letters = result.All.Select(d => RdpPlan.DriveLetterOf(d.Name)).ToList();
+        Assert.True(letters.All(l => l is not null), $"Unrecognized drive name(s): {names}");
+        var real = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
+        Assert.True(letters.All(l => real.Contains(l!.Value)), $"Names {names} vs. drives {string.Join(" ", real)}");
+        Assert.Contains('C', letters.Select(l => l!.Value));
         Assert.All(result.None, d => Assert.False(d.Shared));
         Assert.True(result.First[0].Shared);
         Assert.All(result.First.Skip(1), d => Assert.False(d.Shared));

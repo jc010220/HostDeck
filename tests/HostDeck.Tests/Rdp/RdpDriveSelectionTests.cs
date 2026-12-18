@@ -86,4 +86,31 @@ public sealed class RdpDriveSelectionTests
         Assert.Contains("RedirectDiskDrives=\"Custom\"", xml);
         Assert.Contains("RedirectDiskDrivesCustom=\"C,E\"", xml);
     }
+
+    [Theory]
+    [InlineData("C:", 'C')]
+    [InlineData("c:\\", 'C')]
+    [InlineData("T", 'T')]
+    [InlineData("  D:  ", 'D')]
+    [InlineData("Windows (C:)", 'C')]
+    [InlineData("Lokaler Datenträger (T:)", 'T')]
+    [InlineData("Local Disk (D:\\)", 'D')]
+    [InlineData("share (\\\\server) (Z:)", 'Z')]
+    [InlineData("T: (Data)", 'T')]
+    public void Drive_letter_is_found_in_the_names_the_rdp_control_may_report(string name, char letter) =>
+        Assert.Equal(letter, RdpPlan.DriveLetterOf(name));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Local Disk")]       // nicht der erste Buchstabe („L“)
+    [InlineData("12:")]
+    public void Names_without_a_drive_letter_give_none(string name) => Assert.Null(RdpPlan.DriveLetterOf(name));
+
+    [Fact]
+    public void A_labeled_drive_name_is_shared_by_its_letter()
+    {
+        var plan = Plan(RdpDiskDrives.Custom, "T");
+        Assert.True(plan.RedirectsDrive("Data (T:)", _ => false));
+        Assert.False(plan.RedirectsDrive("Tools (C:)", _ => true));       // nicht „T“ wegen des ersten Buchstabens
+    }
 }

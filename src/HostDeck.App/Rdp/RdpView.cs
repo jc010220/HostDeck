@@ -392,7 +392,8 @@ public sealed class RdpView : Grid
 
             var drives = RdpDriveSelection.Apply(host.Ocx, name => plan.RedirectsDrive(name, fixedDrives.Contains));
             var shared = drives.Where(d => d.Shared).Select(d => d.Name).ToList();
-            HostDeck.Desktop.Log.Info($"RDP drives for {plan.Server}: {(shared.Count > 0 ? string.Join(" ", shared) : "none")} ({plan.DriveMode})");
+            HostDeck.Desktop.Log.Info($"RDP drives for {plan.Server}: {(shared.Count > 0 ? string.Join(" ", shared) : "none")} ({plan.DriveMode}; " +
+                                      $"reported by the client: {(drives.Count > 0 ? string.Join(", ", drives.Select(d => $"'{d.Name}'={(d.Shared ? "on" : "off")}")) : "no drives")})");
         }
         catch (Exception ex)
         {

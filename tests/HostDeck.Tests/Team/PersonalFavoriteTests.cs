@@ -116,10 +116,9 @@ public sealed class PersonalFavoriteTests : IDisposable
     public void A_baseline_saved_by_an_older_version_shows_no_change_for_favorites()
     {
         var node = new ConnectionNode("srv") { Hostname = "h", Settings = { Favorite = false } };
-        // So hat die alte Version gerechnet: Favorit in der Prüfsumme
-        var legacy = typeof(TreeMerge).GetMethod("Fingerprint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
-            .Invoke(null, [node, (bool?)false, true])!;
-        var baseline = new Dictionary<Guid, BaseEntry> { [node.Id] = new(null, (string)legacy, 0) };
+        // So hat die alte Version (bis 1.2.7) gerechnet: Favorit und Laufwerke in der Prüfsumme
+        var legacy = TreeMerge.LegacyFingerprint(node, (false, true), withDrives: true);
+        var baseline = new Dictionary<Guid, BaseEntry> { [node.Id] = new(null, legacy, 0) };
 
         Assert.Equal(0, TreeMerge.CountChanges([node], baseline));
         node.Settings.Favorite = true;                                    // nur der Favorit ⇒ keine Team-Änderung

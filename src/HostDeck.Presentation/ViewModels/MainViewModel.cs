@@ -1027,19 +1027,17 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_dialogs.EditConnection(editor)) return false;
         if (readOnlyTeam && Core.Sync.TreeMerge.Fingerprint(item.Node) != before)
         {
-            // Schreibgeschützte Team-Kopie: nur Persönliches (Login-Zuordnung, Favorit) bleibt, alles andere wird zurückgesetzt
-            var credential = item.Node.Settings.CredentialId;
-            var favorite = item.Node.Settings.Favorite;
+            // Schreibgeschützte Team-Kopie: nur Persönliches (Login-Zuordnung, Favorit, Laufwerke) bleibt, alles andere wird zurückgesetzt
+            var own = Core.Sync.PersonalFields.Of(item.Node.Settings);
             item.Node.Name = original.Name;
             if (item.Node is ConnectionNode c) c.Hostname = original.Host ?? "";
             item.Node.Settings = original.Settings;
-            item.Node.Settings.CredentialId = credential;
-            item.Node.Settings.Favorite = favorite;
+            own.ApplyTo(item.Node.Settings);
             item.NotifyNameChanged();
             item.RefreshDisplay();
             Persist();
             _dialogs.ShowInfo("Team library is read-only",
-                "Changes to team entries are not kept on a read-only copy and were undone.\nYour own login assignment (vault) and favorite are kept.");
+                "Changes to team entries are not kept on a read-only copy and were undone.\nYour own login assignment (vault), favorite and drive sharing are kept.");
             return true;
         }
         item.NotifyNameChanged();

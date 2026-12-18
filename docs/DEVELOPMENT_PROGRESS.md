@@ -123,6 +123,15 @@
   without effect, no refresh) fails 4. Full suite with sshd: 808 total, 804 passed, 4 skipped (VNC), 0 failed.
   The WPF list is checked by build only.
 
+- Drive sharing personal in libraries (owner's request, CHANGELOG Unreleased): `Core/Sync/PersonalFields` (vault
+  assignment, favorite, `RedirectDiskDrives`, `RedirectDiskDrivesCustom`) used by the fingerprint, `WithPersonalFrom`,
+  `ForFile`, `CopyNode`, the connect map and the read-only revert in `Edit`. `SameContent` accepts bases from ≤ 1.2.10
+  (any drive mode, own/no letters, any favorite; cached). Editor hint for library entries. Tests:
+  `Team/PersonalDriveTests.cs` (7); `PersonalFavoriteTests` now builds its old baseline with `TreeMerge.LegacyFingerprint`
+  (same assertion, the old reflection target changed). Counter-proof (drives not personal) fails 5.
+  Full suite with sshd: 815 total, 811 passed, 4 skipped (VNC), 0 failed.
+- Requested next: make further settings personal – which ones is to be confirmed with the owner.
+
 ## Known problems
 
 - Windows UI paths are tested only through the view models. There is no interactive Windows run.

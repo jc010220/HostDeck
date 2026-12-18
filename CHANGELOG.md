@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Drive sharing in shared libraries is personal**, like favorites: which of your own drives you share with an RDP host
+  is your choice and no longer a change for the team – it is not written to the library file and stays with you after
+  syncing, also on read-only libraries. Drive settings already in the file (e.g. from mRemoteNG or an older HostDeck)
+  are taken over once when you connect and stay in the file for the others. The properties dialog says so for library
+  entries.
+
 ## 1.2.10
 
 - **RDP – "Selected drives …" lists this PC's drives to tick** (Windows), like the Windows Remote Desktop client:

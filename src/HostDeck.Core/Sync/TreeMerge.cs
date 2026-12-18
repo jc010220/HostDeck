@@ -43,26 +43,60 @@ public static class TreeMerge
     private static readonly JsonSerializerOptions FingerprintJson = new() { WriteIndented = false };
 
     /// <summary>
-    /// Prüfsumme über alle synchronisierten Felder – ohne UI-Zustand und Persönliches (Vault-Zuordnung, Favorit).
+    /// Prüfsumme über alle synchronisierten Felder – ohne UI-Zustand und Persönliches (<see cref="PersonalFields"/>).
     /// </summary>
-    public static string Fingerprint(TreeNode node) => Fingerprint(node, favorite: null, legacy: false);
+    public static string Fingerprint(TreeNode node) => Fingerprint(node, LegacyFavorite.None, legacyDrives: null);
+
+    /// <summary>Favorit in einer alten Prüfsumme (bis 1.2.7 mitgerechnet): nicht enthalten bzw. mit diesem Wert.</summary>
+    private readonly record struct LegacyFavorite(bool Included, bool? Value)
+    {
+        public static readonly LegacyFavorite None = new(false, null);
+    }
 
     /// <summary>
-    /// Stimmt der Inhalt von <paramref name="node"/> mit einer gespeicherten Prüfsumme überein? Ältere Versionen haben den
-    /// Favoriten mitgerechnet – solche Stände gelten als gleich, wenn sich höchstens der (jetzt persönliche) Favorit unterscheidet.
+    /// Stimmt der Inhalt von <paramref name="node"/> mit einer gespeicherten Prüfsumme überein? Ältere Versionen haben
+    /// Persönliches mitgerechnet: bis 1.2.7 den Favoriten, bis 1.2.10 die Laufwerksfreigabe. Solche Stände gelten als
+    /// gleich, wenn sich höchstens diese (jetzt persönlichen) Felder unterscheiden.
     /// </summary>
-    public static bool SameContent(TreeNode node, string fingerprint, string stored) =>
-        fingerprint == stored
-        || Fingerprint(node, node.Settings.Favorite, legacy: true) == stored
-        || Fingerprint(node, null, legacy: true) == stored
-        || Fingerprint(node, true, legacy: true) == stored
-        || Fingerprint(node, false, legacy: true) == stored;
+    public static bool SameContent(TreeNode node, string fingerprint, string stored)
+    {
+        if (fingerprint == stored) return true;
+        var letters = node.Settings.Rdp.RedirectDiskDrivesCustom;
+        if (LegacyMatches.Count > 10_000) LegacyMatches.Clear();
+        return LegacyMatches.GetOrAdd((fingerprint, stored, letters), _ => MatchesLegacy(node, stored, letters));
+    }
 
-    private static string Fingerprint(TreeNode node, bool? favorite, bool legacy)
+    /// <summary>Ergebnis je (aktuelle Prüfsumme, gespeicherte Prüfsumme, eigene Laufwerksbuchstaben) – die Suche ist teurer.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string, string?), bool> LegacyMatches = new();
+    private static readonly RdpDiskDrives?[] DriveModes = [null, .. Enum.GetValues<RdpDiskDrives>().Select(v => (RdpDiskDrives?)v)];
+
+    private static bool MatchesLegacy(TreeNode node, string stored, string? letters)
+    {
+        // Der alte Stand kann andere (jetzt persönliche) Werte enthalten: jeden Laufwerksmodus, die eigenen oder keine
+        // Buchstaben (Import liefert "" statt null) und – bis 1.2.7 – jeden Favoriten
+        LegacyFavorite[] favorites = [LegacyFavorite.None, new(true, null), new(true, true), new(true, false)];
+        string?[] letterOptions = letters is null or "" ? [null, ""] : [letters, null, ""];
+        foreach (var mode in DriveModes)
+            foreach (var l in letterOptions)
+                foreach (var f in favorites)
+                    if (Fingerprint(node, f, (mode, l)) == stored) return true;
+        return false;
+    }
+
+    /// <summary>Prüfsumme, wie ältere Versionen sie gespeichert haben (für Tests der Übernahme alter Stände).</summary>
+    /// <param name="favorite">Bis 1.2.7: Favorit mitgerechnet (mit dem damaligen Wert); null = nicht mitgerechnet.</param>
+    /// <param name="withDrives">Bis 1.2.10: Laufwerksfreigabe mit den aktuellen Werten des Eintrags mitgerechnet.</param>
+    internal static string LegacyFingerprint(TreeNode node, (bool? Value, bool Included) favorite, bool withDrives) =>
+        Fingerprint(node, new LegacyFavorite(favorite.Included, favorite.Value),
+            withDrives ? (node.Settings.Rdp.RedirectDiskDrives, node.Settings.Rdp.RedirectDiskDrivesCustom) : null);
+
+    private static string Fingerprint(TreeNode node, LegacyFavorite favorite, (RdpDiskDrives? Mode, string? Letters)? legacyDrives)
     {
         var settings = node.Settings.Clone();
-        settings.CredentialId = null;
-        settings.Favorite = legacy ? favorite : null;   // persönlich: nie Teil des gemeinsamen Stands
+        // persönlich: nie Teil des gemeinsamen Stands (alte Prüfsummen siehe SameContent)
+        PersonalFields.Clear(settings);
+        if (favorite.Included) settings.Favorite = favorite.Value;
+        if (legacyDrives is { } d) (settings.Rdp.RedirectDiskDrives, settings.Rdp.RedirectDiskDrivesCustom) = d;
         var sb = new StringBuilder();
         sb.Append(node is FolderNode ? 'F' : 'C').Append('\u001f')
           .Append(node.Name).Append('\u001f')
@@ -373,23 +407,26 @@ public static class TreeMerge
         foreach (var (node, _) in Flatten(result))
         {
             if (!byId.TryGetValue(node.Id, out var s)) continue;
-            node.Settings.CredentialId = s.Node.Settings.CredentialId;
-            node.Settings.Favorite = s.Node.Settings.Favorite;
+            PersonalFields.Of(s.Node.Settings).ApplyTo(node.Settings);
             if (node is FolderNode f && s.Node is FolderNode sf) f.IsExpanded = sf.IsExpanded;
         }
         return result;
     }
 
     /// <summary>
-    /// Stand zum Schreiben in die gemeinsame Datei: Kopien von <paramref name="merged"/>, aber der Favorit ist persönlich und
-    /// bleibt so, wie er in der Datei steht (<paramref name="file"/>); neue Einträge bekommen keinen (erben).
+    /// Stand zum Schreiben in die gemeinsame Datei: Kopien von <paramref name="merged"/>, aber Favorit und Laufwerksfreigabe
+    /// sind persönlich und bleiben so, wie sie in der Datei stehen (<paramref name="file"/>); neue Einträge bekommen keine (erben).
+    /// Die Vault-Zuordnung schreibt <c>TeamLibraryFile</c> ohnehin nie.
     /// </summary>
     public static List<TreeNode> ForFile(IEnumerable<TreeNode> merged, IEnumerable<TreeNode> file)
     {
         var inFile = Index(file);
         var result = merged.Select(n => CopyWithIds(n, includePersonal: true)).ToList();
         foreach (var (node, _) in Flatten(result))
-            node.Settings.Favorite = inFile.TryGetValue(node.Id, out var f) ? f.Node.Settings.Favorite : null;
+        {
+            var fromFile = inFile.TryGetValue(node.Id, out var f) ? PersonalFields.Of(f.Node.Settings) : default;
+            (fromFile with { CredentialId = node.Settings.CredentialId }).ApplyTo(node.Settings);
+        }
         return result;
     }
 
@@ -420,9 +457,10 @@ public static class TreeMerge
     private static TreeNode CopyNode(Pick pick)
     {
         var copy = CopyShallow(pick.Source.Node);
-        // Persönliches bleibt lokal: Zugangsdaten-Zuordnung, Favorit und Aufklapp-Zustand (neue Einträge: Favorit aus der Datei)
-        copy.Settings.CredentialId = pick.Local?.Node.Settings.CredentialId;
-        if (pick.Local is { } local) copy.Settings.Favorite = local.Node.Settings.Favorite;
+        // Persönliches bleibt lokal: Zugangsdaten-Zuordnung, Favorit, Laufwerke und Aufklapp-Zustand
+        // (neue Einträge: Favorit und Laufwerke aus der Datei, keine Zuordnung)
+        if (pick.Local is { } local) PersonalFields.Of(local.Node.Settings).ApplyTo(copy.Settings);
+        else copy.Settings.CredentialId = null;
         if (copy is FolderNode f && pick.Local?.Node is FolderNode lf) f.IsExpanded = lf.IsExpanded;
         return copy;
     }
@@ -474,4 +512,23 @@ public static class TreeMerge
                     yield return item;
         }
     }
+}
+
+/// <summary>
+/// Persönliche Felder eines Eintrags: in Team-Bibliotheken nur lokal, nie Teil des gemeinsamen Stands – Vault-Zuordnung,
+/// Favorit und RDP-Laufwerksfreigabe (welche eigenen Laufwerke man freigibt, entscheidet jeder selbst).
+/// </summary>
+public readonly record struct PersonalFields(Guid? CredentialId, bool? Favorite, RdpDiskDrives? Drives, string? DriveLetters)
+{
+    public static PersonalFields Of(ConnectionSettings s) => new(s.CredentialId, s.Favorite, s.Rdp.RedirectDiskDrives, s.Rdp.RedirectDiskDrivesCustom);
+
+    public void ApplyTo(ConnectionSettings s)
+    {
+        s.CredentialId = CredentialId;
+        s.Favorite = Favorite;
+        s.Rdp.RedirectDiskDrives = Drives;
+        s.Rdp.RedirectDiskDrivesCustom = DriveLetters;
+    }
+
+    public static void Clear(ConnectionSettings s) => default(PersonalFields).ApplyTo(s);
 }

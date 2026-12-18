@@ -385,7 +385,11 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         ? "Drive letters, e.g. C, D" : Hint(_inherited.Rdp.RedirectDiskDrivesCustom);
 
     /// <summary>Was die gewählte Laufwerksfreigabe bedeutet – auf dem Gerät, auf dem HostDeck läuft.</summary>
-    public string? DriveHint => EffectiveDrives switch
+    public string? DriveHint => IsSharedLibraryEntry
+        ? (DriveMeaning is { } meaning ? meaning + " " : "") + "Only for you – drive sharing is personal and not saved to the shared library."
+        : DriveMeaning;
+
+    private string? DriveMeaning => EffectiveDrives switch
     {
         RdpDiskDrives.None => null,
         RdpDiskDrives.Custom when !IsWindowsClient => "Single drive letters only apply on Windows – on Linux no folder is shared for this connection.",

@@ -286,11 +286,12 @@ local encrypted DB: team subtree (offline copy) + base (fingerprints of last syn
   Order follows the file, locally added entries are placed after their local predecessor. A folder that was reordered
   only locally keeps the local order (the base stores each entry's position; "moved" = not part of the longest unchanged
   sequence). If both sides reordered the same folder, the file's order wins.
-* **Personal data never syncs:** `CredentialId` (vault assignment, e.g. personal RADIUS logins), the favorite flag and expand
-  state are excluded from fingerprints. The vault assignment is stripped before writing; for favorites the file keeps its
-  own value (`TreeMerge.ForFile`), new entries get none. The vault itself is never written to the team file. Bases saved by
-  older versions still contain the favorite in their fingerprints; `TreeMerge.SameContent` accepts them if only the
-  favorite differs.
+* **Personal data never syncs** (`PersonalFields`): `CredentialId` (vault assignment, e.g. personal RADIUS logins), the
+  favorite flag, RDP drive sharing (`RedirectDiskDrives`, `RedirectDiskDrivesCustom`) and expand state are excluded from
+  fingerprints. The vault assignment is stripped before writing; for favorites and drives the file keeps its own value
+  (`TreeMerge.ForFile`), new entries get none. The vault itself is never written to the team file. Bases saved by older
+  versions still contain the favorite (≤ 1.2.7) or the drives (≤ 1.2.10) in their fingerprints; `TreeMerge.SameContent`
+  accepts them if only those fields differ (results cached).
 * **Safe writing (`TeamLibraryFile`):** lock file `*.hostdeck-lock` (stale after 2 min), re-read and hash comparison right before
   writing (changed ⇒ merge again), write to a temp file and replace atomically. The previous content is stored as an encrypted
   document in the local database (ring of 10). After writing, the written content is re-imported and used as the new base, so

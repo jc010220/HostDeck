@@ -384,7 +384,7 @@ public sealed partial class MainViewModel
             }
 
             var tree = SessionTree.Tree;
-            var personal = new Dictionary<Guid, PersonalFields>(); // persönlich: Vault-Zuordnung, Favorit, Laufwerke
+            var personal = new Dictionary<Guid, PersonalFields>(); // persönlich: Vault-Zuordnung, Favorit und die persönlichen RDP-Einstellungen
             var existing = ContainerOf(target);
             var teamIds = Flatten(snapshot.Children).Select(n => n.Id).ToHashSet();
 

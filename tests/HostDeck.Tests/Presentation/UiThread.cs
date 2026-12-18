@@ -23,7 +23,15 @@ internal sealed class UiThread : SynchronizationContext, IDisposable
 
     public int ThreadId => _thread.ManagedThreadId;
 
-    public override void Post(SendOrPostCallback d, object? state) => _queue.Add((d, state));
+    /// <summary>
+    /// Nach dem Testende (Dispose) kann noch eine Fortsetzung liegengebliebener Hintergrundarbeit eintreffen. Ein echter
+    /// UI-Thread wäre dann ebenfalls weg – verwerfen statt den ganzen Testprozess per unbehandelter Ausnahme zu beenden.
+    /// </summary>
+    public override void Post(SendOrPostCallback d, object? state)
+    {
+        try { _queue.Add((d, state)); }
+        catch (InvalidOperationException) when (_queue.IsAddingCompleted) { }
+    }
 
     public override void Send(SendOrPostCallback d, object? state)
     {

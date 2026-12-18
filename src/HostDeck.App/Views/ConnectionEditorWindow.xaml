@@ -137,6 +137,8 @@
                                 Visibility="{Binding SecurityWarning, Converter={StaticResource NullToVisibility}}">
                             <TextBlock Text="{Binding SecurityWarning}" TextWrapping="Wrap" />
                         </Border>
+                        <TextBlock Text="{Binding PersonalRdpNotice}" Margin="0,8,0,0" FontSize="11" TextWrapping="Wrap"
+                                   Visibility="{Binding PersonalRdpNotice, Converter={StaticResource NullToVisibility}}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <TextBlock Style="{StaticResource Label}" Text="Resolution" />
                         <ComboBox ItemsSource="{Binding ResolutionOptions}" SelectedItem="{Binding Resolution}" />
                         <StackPanel Visibility="{Binding IsConnection, Converter={StaticResource BoolToVisibility}}">

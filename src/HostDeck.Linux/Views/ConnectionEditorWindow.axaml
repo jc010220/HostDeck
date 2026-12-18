@@ -127,6 +127,8 @@
                                 IsVisible="{Binding SecurityWarning, Converter={x:Static ObjectConverters.IsNotNull}}">
                             <TextBlock Text="{Binding SecurityWarning}" TextWrapping="Wrap" />
                         </Border>
+                        <TextBlock Text="{Binding PersonalRdpNotice}" Margin="0,8,0,0" FontSize="11" TextWrapping="Wrap"
+                                   IsVisible="{Binding PersonalRdpNotice, Converter={x:Static ObjectConverters.IsNotNull}}" Opacity="0.75" />
                         <TextBlock Classes="label" Text="Resolution" />
                         <ComboBox ItemsSource="{Binding ResolutionOptions}" SelectedItem="{Binding Resolution}" HorizontalAlignment="Stretch" />
                         <StackPanel IsVisible="{Binding IsConnection}">

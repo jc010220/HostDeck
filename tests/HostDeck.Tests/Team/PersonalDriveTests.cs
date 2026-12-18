@@ -163,11 +163,11 @@ public sealed class PersonalDriveTests : IDisposable
         var s = new ConnectionSettings { CredentialId = Guid.NewGuid(), Favorite = true };
         s.Rdp.RedirectDiskDrives = RdpDiskDrives.Custom;
         s.Rdp.RedirectDiskDrivesCustom = "C";
-        s.Rdp.RedirectClipboard = true;
+        s.Rdp.UseCredSsp = true;                                                  // gemeinsames Feld (Zwischenablage ist seit 1.2.11 persönlich)
         var node = new ConnectionNode("x") { Hostname = "h", Settings = s };
-        var plain = new ConnectionNode("x", node.Id) { Hostname = "h", Settings = { Rdp = { RedirectClipboard = true } } };
+        var plain = new ConnectionNode("x", node.Id) { Hostname = "h", Settings = { Rdp = { UseCredSsp = true } } };
         Assert.Equal(TreeMerge.Fingerprint(plain), TreeMerge.Fingerprint(node));   // Persönliches zählt nicht
-        plain.Settings.Rdp.RedirectClipboard = false;
+        plain.Settings.Rdp.UseCredSsp = false;
         Assert.NotEqual(TreeMerge.Fingerprint(plain), TreeMerge.Fingerprint(node)); // Gemeinsames schon
     }
 }

@@ -7,6 +7,13 @@
   syncing, also on read-only libraries. Drive settings already in the file (e.g. from mRemoteNG or an older HostDeck)
   are taken over once when you connect and stay in the file for the others. The properties dialog says so for library
   entries.
+- **Display, audio, clipboard, printers and Windows keys are personal too** in shared libraries: resolution, automatic
+  resize and color depth; sound playback, sound quality and microphone; clipboard and printer redirection; where Windows
+  key combinations go. Like drives, your own choice is no team change, is not written to the file and survives syncing
+  (also read-only). Security-relevant RDP settings (CredSSP, authentication level, gateway, restricted admin, console
+  session …) stay shared. The RDP tab says which settings are personal for library entries.
+  Note: if you changed one of these settings on a library entry with 1.2.10 or older and did not sync since, the entry
+  may show up once as a team change; syncing clears it and keeps the library's values.
 
 ## 1.2.10
 

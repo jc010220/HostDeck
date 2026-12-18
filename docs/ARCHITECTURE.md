@@ -287,11 +287,17 @@ local encrypted DB: team subtree (offline copy) + base (fingerprints of last syn
   only locally keeps the local order (the base stores each entry's position; "moved" = not part of the longest unchanged
   sequence). If both sides reordered the same folder, the file's order wins.
 * **Personal data never syncs** (`PersonalFields`): `CredentialId` (vault assignment, e.g. personal RADIUS logins), the
-  favorite flag, RDP drive sharing (`RedirectDiskDrives`, `RedirectDiskDrivesCustom`) and expand state are excluded from
-  fingerprints. The vault assignment is stripped before writing; for favorites and drives the file keeps its own value
-  (`TreeMerge.ForFile`), new entries get none. The vault itself is never written to the team file. Bases saved by older
-  versions still contain the favorite (≤ 1.2.7) or the drives (≤ 1.2.10) in their fingerprints; `TreeMerge.SameContent`
-  accepts them if only those fields differ (results cached).
+  favorite flag, the personal RDP settings – drives (`RedirectDiskDrives`, `RedirectDiskDrivesCustom`), display
+  (`ResolutionMode`, `DesktopWidth/Height`, `AutomaticResize`, `ColorDepth`), audio (`RedirectSound`, `SoundQuality`,
+  `RedirectAudioCapture`), `RedirectClipboard`, `RedirectPrinters`, `RedirectKeys` – and expand state are excluded from
+  fingerprints. `PersonalFields` is one list of getters/setters; adding a field there makes it personal everywhere
+  (fingerprint, `WithPersonalFrom`, `ForFile`, `CopyNode`, connect map, read-only revert). Security-relevant RDP settings
+  stay shared. The vault assignment is stripped before writing; for the other personal fields the file keeps its own
+  value (`TreeMerge.ForFile`), new entries get none. The vault itself is never written to the team file. Bases saved by
+  older versions still contain the favorite (≤ 1.2.7) or the personal RDP fields (≤ 1.2.10) in their fingerprints;
+  `TreeMerge.SameContent` accepts them if the entry's personal RDP values are unchanged since then (any drive mode and
+  favorite are also accepted; results cached). Known limit: other personal RDP values changed under ≤ 1.2.10 and not
+  synced since show once as a change; the next sync keeps the file's values and stores a new base.
 * **Safe writing (`TeamLibraryFile`):** lock file `*.hostdeck-lock` (stale after 2 min), re-read and hash comparison right before
   writing (changed ⇒ merge again), write to a temp file and replace atomically. The previous content is stored as an encrypted
   document in the local database (ring of 10). After writing, the written content is re-imported and used as the new base, so

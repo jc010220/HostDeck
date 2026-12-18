@@ -291,6 +291,11 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     /// </summary>
     public bool IsSharedLibraryEntry { get; init; }
 
+    /// <summary>Team-Eintrag: welche RDP-Einstellungen nur für einen selbst gelten (siehe Core.Sync.PersonalFields).</summary>
+    public string? PersonalRdpNotice => IsSharedLibraryEntry
+        ? "Only for you: display, audio, clipboard, printers, Windows keys and drives are personal settings – they are not saved to the shared library."
+        : null;
+
     /// <summary>Hinweis nach der Wahl eines Vault-Eintrags (was mit den eigenen Feldern passiert ist).</summary>
     [ObservableProperty] private string? _credentialNotice;
     public bool HasCredentialNotice => CredentialNotice is not null;

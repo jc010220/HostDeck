@@ -130,7 +130,16 @@
   `Team/PersonalDriveTests.cs` (7); `PersonalFavoriteTests` now builds its old baseline with `TreeMerge.LegacyFingerprint`
   (same assertion, the old reflection target changed). Counter-proof (drives not personal) fails 5.
   Full suite with sshd: 815 total, 811 passed, 4 skipped (VNC), 0 failed.
-- Requested next: make further settings personal – which ones is to be confirmed with the owner.
+- Further personal RDP settings (owner's choice: display, audio, clipboard + printers, Windows keys; CHANGELOG
+  Unreleased): `PersonalFields` is now a field list (15 fields), legacy fingerprint (≤ 1.2.10) uses the entry's own values
+  for all personal RDP fields. Editor: `PersonalRdpNotice` on the RDP tab (WPF + Avalonia). Read-only revert message
+  updated. Tests: `Team/PersonalRdpSettingsTests.cs` (21, per group: no team change, file keeps its value, own choice
+  survives file changes, legacy base; read-only edit; editor notice; security settings stay shared; exact field list; the documented one-time change from an old base).
+  `PersonalDriveTests.Personal_fields_…` uses `UseCredSsp` as the shared field now (clipboard became personal by the
+  owner's decision). Counter-proof (new fields not in the list) fails 15. Test helper `UiThread.Post` ignores posts after
+  `Dispose` (a late continuation from `TeamLibraryTests` occasionally crashed the test host: 1 of 5 runs; 8 of 8 clean
+  after the fix). Full suite with sshd: 836 total, 832 passed, 4 skipped (VNC), 0 failed. Builds 0 warnings.
+  Not verified: the editor notice in the real UI (build only).
 
 ## Known problems
 

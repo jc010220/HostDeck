@@ -47,6 +47,9 @@ public static class TreeMerge
     /// </summary>
     public static string Fingerprint(TreeNode node) => Fingerprint(node, LegacyFavorite.None, legacyDrives: null);
 
+    // Stände älterer Versionen: bis 1.2.10 waren alle persönlichen RDP-Felder (Anzeige, Audio, Zwischenablage, Drucker,
+    // Tastenkürzel, Laufwerke) Teil der Prüfsumme, bis 1.2.7 auch der Favorit. Die Vault-Zuordnung war es nie.
+
     /// <summary>Favorit in einer alten Prüfsumme (bis 1.2.7 mitgerechnet): nicht enthalten bzw. mit diesem Wert.</summary>
     private readonly record struct LegacyFavorite(bool Included, bool? Value)
     {
@@ -56,18 +59,19 @@ public static class TreeMerge
     /// <summary>
     /// Stimmt der Inhalt von <paramref name="node"/> mit einer gespeicherten Prüfsumme überein? Ältere Versionen haben
     /// Persönliches mitgerechnet: bis 1.2.7 den Favoriten, bis 1.2.10 die Laufwerksfreigabe. Solche Stände gelten als
-    /// gleich, wenn sich höchstens diese (jetzt persönlichen) Felder unterscheiden.
+    /// gleich, wenn der Inhalt ohne Persönliches übereinstimmt: die eigenen persönlichen Werte (unverändert seit dem alten
+    /// Stand), bei den Laufwerken auch jeder andere Modus und beim Favoriten jeder Wert.
     /// </summary>
     public static bool SameContent(TreeNode node, string fingerprint, string stored)
     {
         if (fingerprint == stored) return true;
-        var letters = node.Settings.Rdp.RedirectDiskDrivesCustom;
+        var own = PersonalFields.Of(node.Settings).Key;
         if (LegacyMatches.Count > 10_000) LegacyMatches.Clear();
-        return LegacyMatches.GetOrAdd((fingerprint, stored, letters), _ => MatchesLegacy(node, stored, letters));
+        return LegacyMatches.GetOrAdd((fingerprint, stored, own), _ => MatchesLegacy(node, stored, node.Settings.Rdp.RedirectDiskDrivesCustom));
     }
 
-    /// <summary>Ergebnis je (aktuelle Prüfsumme, gespeicherte Prüfsumme, eigene Laufwerksbuchstaben) – die Suche ist teurer.</summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string, string?), bool> LegacyMatches = new();
+    /// <summary>Ergebnis je (aktuelle Prüfsumme, gespeicherte Prüfsumme, eigene persönliche Werte) – die Suche ist teurer.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string, string), bool> LegacyMatches = new();
     private static readonly RdpDiskDrives?[] DriveModes = [null, .. Enum.GetValues<RdpDiskDrives>().Select(v => (RdpDiskDrives?)v)];
 
     private static bool MatchesLegacy(TreeNode node, string stored, string? letters)
@@ -85,18 +89,26 @@ public static class TreeMerge
 
     /// <summary>Prüfsumme, wie ältere Versionen sie gespeichert haben (für Tests der Übernahme alter Stände).</summary>
     /// <param name="favorite">Bis 1.2.7: Favorit mitgerechnet (mit dem damaligen Wert); null = nicht mitgerechnet.</param>
-    /// <param name="withDrives">Bis 1.2.10: Laufwerksfreigabe mit den aktuellen Werten des Eintrags mitgerechnet.</param>
+    /// <param name="withDrives">Bis 1.2.10: persönliche RDP-Felder (inkl. Laufwerke) mit den aktuellen Werten mitgerechnet.</param>
     internal static string LegacyFingerprint(TreeNode node, (bool? Value, bool Included) favorite, bool withDrives) =>
         Fingerprint(node, new LegacyFavorite(favorite.Included, favorite.Value),
             withDrives ? (node.Settings.Rdp.RedirectDiskDrives, node.Settings.Rdp.RedirectDiskDrivesCustom) : null);
 
+    /// <param name="legacyDrives">null = aktuelle Prüfsumme (ohne Persönliches); sonst wie bis 1.2.10 mit den persönlichen
+    /// RDP-Feldern des Eintrags, die Laufwerke mit diesen Werten.</param>
     private static string Fingerprint(TreeNode node, LegacyFavorite favorite, (RdpDiskDrives? Mode, string? Letters)? legacyDrives)
     {
         var settings = node.Settings.Clone();
         // persönlich: nie Teil des gemeinsamen Stands (alte Prüfsummen siehe SameContent)
         PersonalFields.Clear(settings);
+        if (legacyDrives is { } d)
+        {
+            PersonalFields.Of(node.Settings).ApplyTo(settings);
+            settings.CredentialId = null;
+            settings.Favorite = null;
+            (settings.Rdp.RedirectDiskDrives, settings.Rdp.RedirectDiskDrivesCustom) = d;
+        }
         if (favorite.Included) settings.Favorite = favorite.Value;
-        if (legacyDrives is { } d) (settings.Rdp.RedirectDiskDrives, settings.Rdp.RedirectDiskDrivesCustom) = d;
         var sb = new StringBuilder();
         sb.Append(node is FolderNode ? 'F' : 'C').Append('\u001f')
           .Append(node.Name).Append('\u001f')
@@ -415,7 +427,7 @@ public static class TreeMerge
 
     /// <summary>
     /// Stand zum Schreiben in die gemeinsame Datei: Kopien von <paramref name="merged"/>, aber Favorit und Laufwerksfreigabe
-    /// sind persönlich und bleiben so, wie sie in der Datei stehen (<paramref name="file"/>); neue Einträge bekommen keine (erben).
+    /// (und die übrigen <see cref="PersonalFields"/>) sind persönlich und bleiben so, wie sie in der Datei stehen (<paramref name="file"/>); neue Einträge bekommen keine (erben).
     /// Die Vault-Zuordnung schreibt <c>TeamLibraryFile</c> ohnehin nie.
     /// </summary>
     public static List<TreeNode> ForFile(IEnumerable<TreeNode> merged, IEnumerable<TreeNode> file)
@@ -424,8 +436,9 @@ public static class TreeMerge
         var result = merged.Select(n => CopyWithIds(n, includePersonal: true)).ToList();
         foreach (var (node, _) in Flatten(result))
         {
-            var fromFile = inFile.TryGetValue(node.Id, out var f) ? PersonalFields.Of(f.Node.Settings) : default;
-            (fromFile with { CredentialId = node.Settings.CredentialId }).ApplyTo(node.Settings);
+            var credential = node.Settings.CredentialId;
+            (inFile.TryGetValue(node.Id, out var f) ? PersonalFields.Of(f.Node.Settings) : PersonalFields.Empty).ApplyTo(node.Settings);
+            node.Settings.CredentialId = credential;
         }
         return result;
     }
@@ -515,20 +528,49 @@ public static class TreeMerge
 }
 
 /// <summary>
-/// Persönliche Felder eines Eintrags: in Team-Bibliotheken nur lokal, nie Teil des gemeinsamen Stands – Vault-Zuordnung,
-/// Favorit und RDP-Laufwerksfreigabe (welche eigenen Laufwerke man freigibt, entscheidet jeder selbst).
+/// Persönliche Felder eines Eintrags: in Team-Bibliotheken nur lokal, nie Teil des gemeinsamen Stands. Was vom eigenen PC
+/// abhängt, entscheidet jeder selbst: Vault-Zuordnung, Favorit und bei RDP Laufwerke, Anzeige (Modus, feste Auflösung,
+/// automatische Größe, Farbtiefe), Audio (Wiedergabe, Qualität, Mikrofon), Zwischenablage, Drucker und Tastenkürzel.
 /// </summary>
-public readonly record struct PersonalFields(Guid? CredentialId, bool? Favorite, RdpDiskDrives? Drives, string? DriveLetters)
+public sealed class PersonalFields
 {
-    public static PersonalFields Of(ConnectionSettings s) => new(s.CredentialId, s.Favorite, s.Rdp.RedirectDiskDrives, s.Rdp.RedirectDiskDrivesCustom);
+    private static readonly (string Name, Func<ConnectionSettings, object?> Get, Action<ConnectionSettings, object?> Set)[] Fields =
+    [
+        (nameof(ConnectionSettings.CredentialId), s => s.CredentialId, (s, v) => s.CredentialId = (Guid?)v),
+        (nameof(ConnectionSettings.Favorite), s => s.Favorite, (s, v) => s.Favorite = (bool?)v),
+        (nameof(RdpSettings.RedirectDiskDrives), s => s.Rdp.RedirectDiskDrives, (s, v) => s.Rdp.RedirectDiskDrives = (RdpDiskDrives?)v),
+        (nameof(RdpSettings.RedirectDiskDrivesCustom), s => s.Rdp.RedirectDiskDrivesCustom, (s, v) => s.Rdp.RedirectDiskDrivesCustom = (string?)v),
+        (nameof(RdpSettings.ResolutionMode), s => s.Rdp.ResolutionMode, (s, v) => s.Rdp.ResolutionMode = (RdpResolutionMode?)v),
+        (nameof(RdpSettings.DesktopWidth), s => s.Rdp.DesktopWidth, (s, v) => s.Rdp.DesktopWidth = (int?)v),
+        (nameof(RdpSettings.DesktopHeight), s => s.Rdp.DesktopHeight, (s, v) => s.Rdp.DesktopHeight = (int?)v),
+        (nameof(RdpSettings.AutomaticResize), s => s.Rdp.AutomaticResize, (s, v) => s.Rdp.AutomaticResize = (bool?)v),
+        (nameof(RdpSettings.ColorDepth), s => s.Rdp.ColorDepth, (s, v) => s.Rdp.ColorDepth = (RdpColorDepth?)v),
+        (nameof(RdpSettings.RedirectSound), s => s.Rdp.RedirectSound, (s, v) => s.Rdp.RedirectSound = (RdpSoundRedirection?)v),
+        (nameof(RdpSettings.SoundQuality), s => s.Rdp.SoundQuality, (s, v) => s.Rdp.SoundQuality = (RdpSoundQuality?)v),
+        (nameof(RdpSettings.RedirectAudioCapture), s => s.Rdp.RedirectAudioCapture, (s, v) => s.Rdp.RedirectAudioCapture = (bool?)v),
+        (nameof(RdpSettings.RedirectClipboard), s => s.Rdp.RedirectClipboard, (s, v) => s.Rdp.RedirectClipboard = (bool?)v),
+        (nameof(RdpSettings.RedirectPrinters), s => s.Rdp.RedirectPrinters, (s, v) => s.Rdp.RedirectPrinters = (bool?)v),
+        (nameof(RdpSettings.RedirectKeys), s => s.Rdp.RedirectKeys, (s, v) => s.Rdp.RedirectKeys = (bool?)v),
+    ];
+
+    /// <summary>Namen der persönlichen Felder (z. B. für Hinweise und Tests).</summary>
+    public static IReadOnlyList<string> Names { get; } = Fields.Select(f => f.Name).ToList();
+
+    private readonly object?[] _values;
+    private PersonalFields(object?[] values) => _values = values;
+
+    /// <summary>Alles leer (= erben).</summary>
+    public static PersonalFields Empty { get; } = new(new object?[Fields.Length]);
+
+    public static PersonalFields Of(ConnectionSettings s) => new(Fields.Select(f => f.Get(s)).ToArray());
 
     public void ApplyTo(ConnectionSettings s)
     {
-        s.CredentialId = CredentialId;
-        s.Favorite = Favorite;
-        s.Rdp.RedirectDiskDrives = Drives;
-        s.Rdp.RedirectDiskDrivesCustom = DriveLetters;
+        for (var i = 0; i < Fields.Length; i++) Fields[i].Set(s, _values[i]);
     }
 
-    public static void Clear(ConnectionSettings s) => default(PersonalFields).ApplyTo(s);
+    public static void Clear(ConnectionSettings s) => Empty.ApplyTo(s);
+
+    /// <summary>Vergleichbare Darstellung der Werte (Cache-Schlüssel).</summary>
+    public string Key => string.Join("\u001f", _values.Select(v => v?.ToString() ?? "\u0000"));
 }

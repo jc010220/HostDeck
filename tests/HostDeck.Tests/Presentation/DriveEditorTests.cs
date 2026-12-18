@@ -16,7 +16,7 @@ public sealed class DriveEditorTests
     }
 
     private static ConnectionEditorViewModel Editor(ConnectionNode conn, ConnectionTree tree, bool windows = true) =>
-        new(conn, tree.Vault) { IsWindowsClient = windows, LocalDrives = ["C:", "D:", "E: (USB)"] };
+        new(conn, tree.Vault) { IsWindowsClient = windows, LocalDrives = ["C: (local disk)", "D: (local disk)", "E: (USB)"] };
 
     private static Option<RdpDiskDrives> Pick(ConnectionEditorViewModel e, RdpDiskDrives? value) => e.DriveOptions.Single(o => o.Value == value);
 
@@ -29,7 +29,8 @@ public sealed class DriveEditorTests
 
         e.Drives = Pick(e, RdpDiskDrives.Custom);
         Assert.True(e.ShowDriveLetters);
-        Assert.Contains("This PC: C:, D:, E: (USB)", e.DriveHint);
+        Assert.True(e.ShowDriveChoices);
+        Assert.Contains("Tick the drives", e.DriveHint);
 
         e.DriveLetters = "c: d";
         Assert.Null(e.Apply());
@@ -116,5 +117,75 @@ public sealed class DriveEditorTests
         first.CopyChangesTo(target);
         Assert.Null(target.Apply());
         Assert.Equal((RdpDiskDrives.Custom, "E"), (other.Settings.Rdp.RedirectDiskDrives!.Value, other.Settings.Rdp.RedirectDiskDrivesCustom));
+    }
+
+    [Fact]
+    public void This_pcs_drives_are_offered_to_tick_like_in_mstsc()
+    {
+        var (tree, _, conn) = Setup();
+        var e = Editor(conn, tree);
+        e.Drives = Pick(e, RdpDiskDrives.Custom);
+        Assert.Equal(["C: (local disk)", "D: (local disk)", "E: (USB)"], e.DriveChoices.Select(c => c.Label));
+        Assert.All(e.DriveChoices, c => Assert.False(c.IsChecked));
+
+        e.DriveChoices.Single(c => c.Letter == "E").IsChecked = true;
+        e.DriveChoices.Single(c => c.Letter == "C").IsChecked = true;
+        Assert.Equal("C, E", e.DriveLetters);
+        Assert.Null(e.Apply());
+        Assert.Equal("C,E", conn.Settings.Rdp.RedirectDiskDrivesCustom);
+
+        e.DriveChoices.Single(c => c.Letter == "C").IsChecked = false;
+        Assert.Equal("E", e.DriveLetters);
+    }
+
+    [Fact]
+    public void Typing_a_letter_ticks_the_matching_drive()
+    {
+        var (tree, _, conn) = Setup();
+        var e = Editor(conn, tree);
+        e.Drives = Pick(e, RdpDiskDrives.Custom);
+        var d = e.DriveChoices.Single(c => c.Letter == "D");
+        var raised = false;
+        d.PropertyChanged += (_, a) => raised |= a.PropertyName == nameof(DriveChoice.IsChecked);
+        e.DriveLetters = "d:";
+        Assert.True(raised);
+        Assert.True(d.IsChecked);
+    }
+
+    [Fact]
+    public void A_saved_letter_that_this_pc_does_not_have_stays_selectable()
+    {
+        var (tree, _, conn) = Setup();
+        conn.Settings.Rdp.RedirectDiskDrives = RdpDiskDrives.Custom;
+        conn.Settings.Rdp.RedirectDiskDrivesCustom = "C,H";                 // H: z. B. beim Kollegen
+        var e = Editor(conn, tree);
+        var h = e.DriveChoices.Single(c => c.Letter == "H");
+        Assert.Equal("H: (not on this PC)", h.Label);
+        Assert.True(h.IsChecked);
+        h.IsChecked = false;
+        Assert.Equal("C", e.DriveLetters);
+    }
+
+    [Fact]
+    public void Ticking_keeps_other_input_for_the_check()
+    {
+        var (tree, _, conn) = Setup();
+        var e = Editor(conn, tree);
+        e.Drives = Pick(e, RdpDiskDrives.Custom);
+        e.DriveLetters = "C, data";
+        e.DriveChoices.Single(c => c.Letter == "D").IsChecked = true;
+        Assert.Equal("C, D, data", e.DriveLetters);
+        Assert.Contains("Not a drive letter: data", e.Apply());
+    }
+
+    [Fact]
+    public void Linux_offers_no_drive_list()
+    {
+        var (tree, _, conn) = Setup();
+        var e = Editor(conn, tree, windows: false);
+        e.Drives = Pick(e, RdpDiskDrives.Custom);
+        Assert.Empty(e.DriveChoices);
+        Assert.False(e.ShowDriveChoices);
+        Assert.True(e.ShowDriveLetters);                                     // Buchstaben bleiben für Windows-Kollegen editierbar
     }
 }

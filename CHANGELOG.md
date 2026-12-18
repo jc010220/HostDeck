@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **RDP – "Selected drives …" lists this PC's drives to tick** (Windows), like the Windows Remote Desktop client:
+  e.g. "C: (local disk)", "E: (USB)". Ticking fills in the letters, no typing needed. Letters already saved for a drive
+  this PC does not have (e.g. from a colleague's entry) stay in the list as "(not on this PC)"; letters of drives that
+  are not connected right now can still be typed.
+
 ## 1.2.9
 
 - **Terminal – paste after Ctrl+V:** pasting could put `^[[200~text~` into the shell line (Windows and Linux). Cause:

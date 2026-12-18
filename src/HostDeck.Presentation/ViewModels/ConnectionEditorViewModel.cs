@@ -392,30 +392,72 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         _ when !IsWindowsClient => "On Linux, HostDeck asks when connecting whether to share your home folder for that session.",
         RdpDiskDrives.Local => "The remote computer sees this PC's local hard drives (fixed drives) – not network drives or USB sticks.",
         RdpDiskDrives.All => "The remote computer sees all drives of this PC – including network drives, USB sticks and drives plugged in later.",
-        _ => "Separate the letters with commas." + (DriveList() is { Length: > 0 } list ? $" This PC: {list}." : ""),
+        _ when ShowDriveChoices => "Tick the drives to share. Letters of drives that are not connected right now (e.g. a USB stick) can be typed below.",
+        _ => "Drive letters separated by commas, e.g. C, D.",
     };
 
-    private string DriveList()
+    // ---- Auswahl wie in mstsc: Laufwerke dieses PCs zum Ankreuzen ------------------------------------
+    private IReadOnlyList<DriveChoice>? _driveChoices;
+
+    /// <summary>
+    /// Laufwerke dieses PCs (Windows) zum Ankreuzen – plus bereits gewählte Buchstaben, die es hier gerade nicht gibt
+    /// (z. B. aus der Team-Datei eines Kollegen). Ankreuzen pflegt <see cref="DriveLetters"/>.
+    /// </summary>
+    public IReadOnlyList<DriveChoice> DriveChoices => _driveChoices ??= BuildDriveChoices();
+    public bool ShowDriveChoices => ShowDriveLetters && IsWindowsClient && DriveChoices.Count > 0;
+
+    private List<DriveChoice> BuildDriveChoices()
     {
-        var drives = LocalDrives;
-        if (drives is null)
+        if (!IsWindowsClient) return [];
+        var choices = LocalDriveLabels()
+            .Where(l => l.Length >= 1 && char.IsAsciiLetter(l[0]))
+            .Select(l => new DriveChoice(this, char.ToUpperInvariant(l[0]).ToString(), l))
+            .DistinctBy(c => c.Letter).ToList();
+        foreach (var letter in HostDeck.Protocols.Rdp.RdpPlanBuilder.ParseDriveLetters(DriveLetters))
+            if (choices.All(c => c.Letter != letter)) choices.Add(new DriveChoice(this, letter, $"{letter}: (not on this PC)"));
+        return choices.OrderBy(c => c.Letter, StringComparer.Ordinal).ToList();
+    }
+
+    private IReadOnlyList<string> LocalDriveLabels()
+    {
+        if (LocalDrives is { } given) return given;
+        try
         {
-            try
-            {
-                drives = DriveInfo.GetDrives().Where(d => d.Name.Length >= 2 && d.Name[1] == ':')
-                    .Select(d => d.Name[..2].ToUpperInvariant() + d.DriveType switch
-                    {
-                        DriveType.Removable => " (USB)", DriveType.Network => " (network)", DriveType.CDRom => " (CD/DVD)", _ => "",
-                    }).ToList();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { drives = []; }
+            return DriveInfo.GetDrives().Where(d => d.Name.Length >= 2 && d.Name[1] == ':')
+                .Select(d => d.Name[..2].ToUpperInvariant() + d.DriveType switch
+                {
+                    DriveType.Fixed => " (local disk)", DriveType.Removable => " (USB)", DriveType.Network => " (network)",
+                    DriveType.CDRom => " (CD/DVD)", _ => "",
+                }).ToList();
         }
-        return string.Join(", ", drives);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    internal bool HasDriveLetter(string letter) => HostDeck.Protocols.Rdp.RdpPlanBuilder.ParseDriveLetters(DriveLetters).Contains(letter);
+
+    /// <summary>Buchstaben an-/abwählen; Eingaben, die keine Laufwerksbuchstaben sind, bleiben stehen (die Prüfung meldet sie).</summary>
+    internal void SetDriveLetter(string letter, bool selected)
+    {
+        if (HasDriveLetter(letter) == selected) return;
+        var tokens = DriveLetters.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries)
+            .Where(t => !string.Equals(t.Trim().TrimEnd(':', '\\'), letter, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (selected) tokens.Add(letter);
+        var letters = tokens.Where(t => t.Trim().TrimEnd(':', '\\') is { Length: 1 } l && char.IsAsciiLetter(l[0]))
+            .Select(t => t.Trim().TrimEnd(':', '\\').ToUpperInvariant()).Distinct().OrderBy(l => l, StringComparer.Ordinal);
+        var other = tokens.Where(t => t.Trim().TrimEnd(':', '\\') is not { Length: 1 } l || !char.IsAsciiLetter(l[0]));
+        DriveLetters = string.Join(", ", letters.Concat(other));
+    }
+
+    partial void OnDriveLettersChanged(string value)
+    {
+        if (_driveChoices is null) return;
+        foreach (var choice in _driveChoices) choice.Refresh();
     }
 
     partial void OnDrivesChanged(Option<RdpDiskDrives> value)
     {
         OnPropertyChanged(nameof(ShowDriveLetters));
+        OnPropertyChanged(nameof(ShowDriveChoices));
         OnPropertyChanged(nameof(DriveHint));
     }
 
@@ -636,4 +678,19 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         SerialFlowControl f => f switch { SerialFlowControl.XonXoff => "XON/XOFF (software)", SerialFlowControl.RtsCts => "RTS/CTS (hardware)", _ => "None" },
         _ => value.ToString()!,
     };
+}
+
+/// <summary>Ein Laufwerk dieses PCs im Editor (Häkchen wie in mstsc „Local devices and resources → Drives“).</summary>
+public sealed class DriveChoice(ConnectionEditorViewModel owner, string letter, string label) : ObservableObject
+{
+    public string Letter { get; } = letter;
+    public string Label { get; } = label;
+
+    public bool IsChecked
+    {
+        get => owner.HasDriveLetter(Letter);
+        set { owner.SetDriveLetter(Letter, value); OnPropertyChanged(); }
+    }
+
+    internal void Refresh() => OnPropertyChanged(nameof(IsChecked));
 }

@@ -156,6 +156,15 @@
                         </StackPanel>
                         <TextBlock Style="{StaticResource Label}" Text="Drives (share with the remote computer)" />
                         <ComboBox ItemsSource="{Binding DriveOptions}" SelectedItem="{Binding Drives}" />
+                        <!-- Wie mstsc („Local devices and resources → Drives“): Laufwerke dieses PCs zum Ankreuzen -->
+                        <ItemsControl ItemsSource="{Binding DriveChoices}" Margin="0,6,0,0"
+                                      Visibility="{Binding ShowDriveChoices, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,2,0,0" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <ui:TextBox Text="{Binding DriveLetters, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding DriveLettersPlaceholder}" Margin="0,6,0,0"
                                     Visibility="{Binding ShowDriveLetters, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Text="{Binding DriveHint}" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}"

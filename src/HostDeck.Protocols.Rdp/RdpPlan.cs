@@ -86,16 +86,21 @@ public sealed partial class RdpPlan
     }
 
     /// <summary>
-    /// Laufwerksbuchstabe aus dem Namen, den das RDP-Control meldet: „C:“, „C:\“, „C“ oder mit Bezeichnung wie
+    /// Laufwerksbuchstabe aus dem Namen, den das RDP-Control meldet: „C:\“ + Nullzeichen (so liefert es mstscax), „C:“, „C“ oder mit Bezeichnung wie
     /// „Windows (C:)“ / „Lokaler Datenträger (C:)“. Nicht erkennbar ⇒ null.
     /// </summary>
     public static char? DriveLetterOf(string? driveName)
     {
-        var name = (driveName ?? "").Trim();
+        // Das Windows-RDP-Control meldet z. B. "C:\\" mit angehängtem Nullzeichen (in der CI gegen mstscax geprüft)
+        var name = CleanDriveName(driveName);
         if (DriveLabelRegex().Match(name) is { Success: true } labeled) return char.ToUpperInvariant(labeled.Groups[1].Value[0]);
         if (PlainDriveRegex().Match(name) is { Success: true } plain) return char.ToUpperInvariant(plain.Groups[1].Value[0]);
         return null;
     }
+
+    /// <summary>Name ohne Steuerzeichen (Nullzeichen am Ende) und Leerraum – für Erkennung und Log.</summary>
+    public static string CleanDriveName(string? driveName) =>
+        new string((driveName ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\(([A-Za-z]):\\?\)\s*$")]
     private static partial System.Text.RegularExpressions.Regex DriveLabelRegex();

@@ -20,7 +20,7 @@ internal static class RdpDriveSelection
             var drive = drives.GetDriveByIndex(i);
             var name = drive.GetName() ?? "";
             if (decide(name) is { } share) drive.SetRedirectionState(share);
-            result.Add((name.Trim(), drive.GetRedirectionState()));
+            result.Add((HostDeck.Protocols.Rdp.RdpPlan.CleanDriveName(name), drive.GetRedirectionState()));
         }
         return result;
     }

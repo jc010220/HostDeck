@@ -99,6 +99,14 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
+- Bug reported by the owner after 1.2.12 (screenshot: `\\tsclient\T` not reachable). Cause found with the Windows CI
+  control test (`ecb18ca` failed on purpose-built assertion): mstscax reports drive names as `C:\` + NUL; `RedirectsDrive`
+  did not strip the NUL, found no letter and returned false ⇒ nothing shared for Local/Custom (since 1.2.9; masked in
+  1.2.9–1.2.11 by the IDispatch error). Fix: `RdpPlan.CleanDriveName` removes control characters, `DriveLetterOf` reads
+  plain and labeled names ("Data (T:)"); the log lists every reported drive with its state. Tests: new cases in
+  `Rdp/RdpDriveSelectionTests` (counter-proof without cleaning fails 3); `RdpDriveInteropTests` checks on Windows that
+  every name the real control reports maps to a real drive letter of the runner.
+  Still not verified: an actual RDP session to a server showing the drive (needs a real server).
 - Version 1.2.12 (owner's request) is published: `v1.2.12` and `linux-v1.2.12`, both from `c2df64e`, both workflows green
   (runs 50321771904, 50321778042). Contents: fix for RDP connect with drive selection (below). Checked as for 1.2.11:
   tags, `releases/latest` = `v1.2.12`, no draft/prerelease, all asset digests match the checksum lists, one attestation

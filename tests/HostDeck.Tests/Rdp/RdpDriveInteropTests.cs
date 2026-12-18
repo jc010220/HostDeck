@@ -59,7 +59,7 @@ public sealed class RdpDriveInteropTests
             {
                 var all = RdpDriveSelection.Apply(control.Ocx, _ => null);           // nur lesen
                 var none = RdpDriveSelection.Apply(control.Ocx, _ => false);         // nichts freigeben
-                var first = RdpDriveSelection.Apply(control.Ocx, name => name.Trim() == all.FirstOrDefault().Name);
+                var first = RdpDriveSelection.Apply(control.Ocx, name => RdpPlan.CleanDriveName(name) == all.FirstOrDefault().Name);
                 // Ursache des Fehlers bis 1.2.11: Late Binding per Name auf der Laufwerksliste
                 var collection = ((IMsRdpClientNonScriptable5)control.Ocx).GetDriveCollection();
                 string? lateBinding = null;

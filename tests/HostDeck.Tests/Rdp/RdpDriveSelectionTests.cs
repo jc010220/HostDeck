@@ -88,6 +88,8 @@ public sealed class RdpDriveSelectionTests
     }
 
     [Theory]
+    [InlineData("C:\\\0", 'C')]     // so meldet es mstscax (Windows-CI)
+    [InlineData("D:\\\0", 'D')]
     [InlineData("C:", 'C')]
     [InlineData("c:\\", 'C')]
     [InlineData("T", 'T')]
@@ -112,5 +114,15 @@ public sealed class RdpDriveSelectionTests
         var plan = Plan(RdpDiskDrives.Custom, "T");
         Assert.True(plan.RedirectsDrive("Data (T:)", _ => false));
         Assert.False(plan.RedirectsDrive("Tools (C:)", _ => true));       // nicht „T“ wegen des ersten Buchstabens
+    }
+
+    [Fact]
+    public void Drives_as_reported_by_the_windows_rdp_client_are_shared()
+    {
+        // Bis 1.2.12 ergab "C:\\\0" keinen Buchstaben ⇒ bei Local/Custom wurde nichts freigegeben
+        Assert.True(Plan(RdpDiskDrives.Local).RedirectsDrive("C:\\\0", OnlyC));
+        Assert.True(Plan(RdpDiskDrives.Custom, "T").RedirectsDrive("T:\\\0", _ => false));
+        Assert.False(Plan(RdpDiskDrives.Custom, "T").RedirectsDrive("C:\\\0", OnlyC));
+        Assert.Equal("C:\\", RdpPlan.CleanDriveName("C:\\\0"));
     }
 }

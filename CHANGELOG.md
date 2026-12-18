@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fix: drives picked under "Local hard drives" or "Selected drives …" were not shared** (since 1.2.9; e.g.
+  `\\tsclient\T` not reachable): the Windows RDP client reports drive names as `C:\` followed by a null character,
+  which HostDeck did not recognize, so no drive was shared. Names are now cleaned before the letter is read (also
+  labeled forms such as "Data (T:)"). The log lists every drive the client reports and whether it is shared.
+
 ## 1.2.12
 
 - **Fix: RDP connections with "Local hard drives" or "Selected drives …" did not start on Windows** ("COM target does

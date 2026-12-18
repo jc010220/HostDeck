@@ -62,6 +62,29 @@ public sealed class RdpPlan
     /// <summary>Nur bei RdpDiskDrives.Custom: zu verbindende Laufwerksbuchstaben (z. B. "C", "D").</summary>
     public IReadOnlyList<string> RedirectDriveLetters { get; init; } = [];
 
+    /// <summary>
+    /// Laufwerksfreigabe wie eingestellt. Windows: <c>Local</c> = nur feste lokale Laufwerke (wie mRemoteNG – keine Netz-
+    /// oder USB-Laufwerke), <c>All</c> = alle inkl. später angeschlossener, <c>Custom</c> = <see cref="RedirectDriveLetters"/>.
+    /// Linux: <c>Local</c>/<c>All</c> = Benutzerordner nach Rückfrage, einzelne Buchstaben gibt es dort nicht.
+    /// </summary>
+    public RdpDiskDrives DriveMode { get; init; }
+
+    /// <summary>
+    /// Windows-Laufwerksliste des RDP-Clients: Soll das Laufwerk <paramref name="driveName"/> (z. B. "C:") umgeleitet werden?
+    /// <c>null</c> = nicht einzeln festlegen (None/All laufen über AdvancedSettings.RedirectDrives).
+    /// </summary>
+    public bool? RedirectsDrive(string driveName, Func<char, bool> isFixedDrive)
+    {
+        var letter = (driveName ?? "").Trim().TrimEnd(':', '\\', ' ').ToUpperInvariant();
+        if (letter.Length != 1 || !char.IsAsciiLetter(letter[0])) return DriveMode is RdpDiskDrives.Local or RdpDiskDrives.Custom ? false : null;
+        return DriveMode switch
+        {
+            RdpDiskDrives.Custom => RedirectDriveLetters.Contains(letter),
+            RdpDiskDrives.Local => isFixedDrive(letter[0]),
+            _ => null,
+        };
+    }
+
     public override string ToString() => $"{UserName}@{Server}:{Port} ({Properties.Count} properties)";
 }
 
@@ -136,7 +159,8 @@ public static class RdpPlanBuilder
 
         // ---- Umleitungen ------------------------------------------------------------------------------
         var drives = rdp.RedirectDiskDrives ?? RdpDiskDrives.None;
-        Add(RdpScope.Advanced, "RedirectDrives", drives is RdpDiskDrives.All or RdpDiskDrives.Local);
+        // Alle Laufwerke pauschal; „Local“ und „Custom“ wählt die Windows-Seite einzeln über die Laufwerksliste (wie mRemoteNG)
+        Add(RdpScope.Advanced, "RedirectDrives", drives == RdpDiskDrives.All);
         Add(RdpScope.Advanced, "RedirectPrinters", rdp.RedirectPrinters == true);
         Add(RdpScope.Advanced, "RedirectPorts", rdp.RedirectPorts == true);
         Add(RdpScope.Advanced, "RedirectSmartCards", rdp.RedirectSmartCards == true);
@@ -204,6 +228,7 @@ public static class RdpPlanBuilder
                 WarnAboutSendingCredentials: false,
                 WarnAboutClipboardRedirection: false),
             RedirectDriveLetters = drives == RdpDiskDrives.Custom ? ParseDriveLetters(rdp.RedirectDiskDrivesCustom) : [],
+            DriveMode = drives,
         };
     }
 
@@ -237,7 +262,7 @@ public static class RdpPlanBuilder
         return flags;
     }
 
-    internal static IReadOnlyList<string> ParseDriveLetters(string? custom) =>
+    public static IReadOnlyList<string> ParseDriveLetters(string? custom) =>
         (custom ?? "").Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries)
             .Select(s => s.Trim().TrimEnd(':', '\\').ToUpperInvariant())
             .Where(s => s.Length == 1 && char.IsAsciiLetter(s[0]))

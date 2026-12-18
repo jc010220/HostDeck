@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -233,6 +234,9 @@ public sealed class RdpView : Grid
             ns.SetWarnAboutClipboardRedirection(n.WarnAboutClipboardRedirection);
         }
 
+        // Einzelne Laufwerke (Local/Custom) schon vor Connect festlegen – wie mRemoteNG; beim Connecting-Ereignis noch einmal
+        ApplyDriveSelection(host);
+
         // Passwort ausschließlich über die nicht-skriptbare Schnittstelle (nie in .rdp-Dateien/Logs)
         if (plan.Password is { } password)
             ((IMsTscNonScriptable)ocx).SetClearTextPassword(password);
@@ -329,7 +333,7 @@ public sealed class RdpView : Grid
     {
         host.EnteredFullScreen += () => Safe("EnterFullScreen", () => OnFullScreenChanged(true));
         host.LeftFullScreen += () => Safe("LeaveFullScreen", () => OnFullScreenChanged(false));
-        host.Connecting += () => Safe("Connecting", () => ApplyCustomDrives(host));
+        host.Connecting += () => Safe("Connecting", () => ApplyDriveSelection(host));
         host.LoginComplete += () => Safe("LoginComplete", () => { _connected = true; _vm?.ReportConnected(); });
         host.Connected += () => Safe("Connected", () => { _connected = true; _vm?.ReportConnected(); });
         host.AutoReconnecting += (_, _) => Safe("AutoReconnecting", () => _vm?.ReportConnecting());
@@ -369,21 +373,40 @@ public sealed class RdpView : Grid
         host.LogonError += code => Safe("LogonError", () => HostDeck.Desktop.Log.Info($"RDP logon error: {_plan?.Server} Code={code}"));
     }
 
-    private void ApplyCustomDrives(RdpAxHost host)
+    /// <summary>
+    /// „Lokale Laufwerke“ (nur feste, wie mRemoteNG) bzw. „ausgewählte Laufwerke“ einzeln in der Laufwerksliste des Clients
+    /// setzen – nicht gewählte ausdrücklich aus. Alle/keine Laufwerke laufen über AdvancedSettings.RedirectDrives.
+    /// </summary>
+    private void ApplyDriveSelection(RdpAxHost host)
     {
-        if (_plan is not { RedirectDriveLetters.Count: > 0 } plan || host.Ocx is not IMsRdpClientNonScriptable5 ns) return;
+        if (_plan is not { DriveMode: RdpDiskDrives.Local or RdpDiskDrives.Custom } plan || host.Ocx is not IMsRdpClientNonScriptable5 ns) return;
         try
         {
+            var fixedDrives = new HashSet<char>();
+            try
+            {
+                foreach (var d in DriveInfo.GetDrives())
+                    if (d.DriveType == DriveType.Fixed && d.Name.Length > 0) fixedDrives.Add(char.ToUpperInvariant(d.Name[0]));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
             var drives = ns.GetDriveCollection();
             var count = Convert.ToInt32(Dispatch.Get(drives, "DriveCount"));
+            var shared = new List<string>();
             for (var i = 0; i < count; i++)
             {
                 var drive = drives.GetType().InvokeMember("DriveByIndex", System.Reflection.BindingFlags.GetProperty, null, drives, [(uint)i])!;
-                var name = (Dispatch.Get(drive, "Name") as string ?? "").TrimEnd(':', '\\', ' ').ToUpperInvariant();
-                if (plan.RedirectDriveLetters.Contains(name)) Dispatch.TrySet(drive, "RedirectionState", true);
+                var name = Dispatch.Get(drive, "Name") as string ?? "";
+                if (plan.RedirectsDrive(name, fixedDrives.Contains) is not { } redirect) continue;
+                Dispatch.TrySet(drive, "RedirectionState", redirect);
+                if (redirect) shared.Add(name.Trim());
             }
+            HostDeck.Desktop.Log.Info($"RDP drives for {plan.Server}: {(shared.Count > 0 ? string.Join(" ", shared) : "none")} ({plan.DriveMode})");
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or System.Reflection.TargetInvocationException or MissingMethodException) { }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or System.Reflection.TargetInvocationException or MissingMethodException)
+        {
+            HostDeck.Desktop.Log.Error($"RDP drive selection {plan.Server}", ex);
+        }
     }
 
     // ---- Trennen / Aufräumen -----------------------------------------------------------------------

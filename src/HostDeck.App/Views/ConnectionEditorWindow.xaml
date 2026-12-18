@@ -154,8 +154,12 @@
                         <CheckBox Content="Printers" IsChecked="{Binding IsRedirectPrinters}" />
                         <CheckBox Content="Send Windows key combinations to the server (Alt+Tab, Win)" IsChecked="{Binding IsRedirectKeys}" />
                         </StackPanel>
-                        <TextBlock Style="{StaticResource Label}" Text="Drives" />
+                        <TextBlock Style="{StaticResource Label}" Text="Drives (share with the remote computer)" />
                         <ComboBox ItemsSource="{Binding DriveOptions}" SelectedItem="{Binding Drives}" />
+                        <ui:TextBox Text="{Binding DriveLetters, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding DriveLettersPlaceholder}" Margin="0,6,0,0"
+                                    Visibility="{Binding ShowDriveLetters, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{Binding DriveHint}" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Visibility="{Binding DriveHint, Converter={StaticResource NullToVisibility}}" />
                         <StackPanel Visibility="{Binding IsConnection, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Style="{StaticResource Label}" Text="Audio" />
                         <ComboBox ItemsSource="{Binding SoundOptions}" SelectedItem="{Binding Sound}" />

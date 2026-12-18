@@ -144,8 +144,12 @@
                             <CheckBox Classes="inherit" Content="Printers" IsChecked="{Binding RedirectPrinters}" />
                             <CheckBox Classes="inherit" Content="Send key combinations to the server (Alt+Tab, Super)" IsChecked="{Binding RedirectKeys}" />
                         </StackPanel>
-                        <TextBlock Classes="label" Text="Drives" />
+                        <TextBlock Classes="label" Text="Drives (share with the remote computer)" />
                         <ComboBox ItemsSource="{Binding DriveOptions}" SelectedItem="{Binding Drives}" HorizontalAlignment="Stretch" />
+                        <TextBox Text="{Binding DriveLetters}" PlaceholderText="{Binding DriveLettersPlaceholder}" Margin="0,6,0,0"
+                                 IsVisible="{Binding ShowDriveLetters}" />
+                        <TextBlock Text="{Binding DriveHint}" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap" Opacity="0.6"
+                                   IsVisible="{Binding DriveHint, Converter={x:Static ObjectConverters.IsNotNull}}" />
                         <StackPanel IsVisible="{Binding IsConnection}">
                             <TextBlock Classes="label" Text="Audio" />
                             <ComboBox ItemsSource="{Binding SoundOptions}" SelectedItem="{Binding Sound}" HorizontalAlignment="Stretch" />

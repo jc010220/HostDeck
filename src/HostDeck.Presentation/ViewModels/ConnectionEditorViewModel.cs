@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using HostDeck.Core.Inheritance;
 using HostDeck.Core.Model;
@@ -69,6 +70,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         _authLevel = Find(AuthLevelOptions = Options(_inherited.Rdp.AuthenticationLevel), r.AuthenticationLevel);
         _sound = Find(SoundOptions = Options(_inherited.Rdp.RedirectSound), r.RedirectSound);
         _drives = Find(DriveOptions = Options(_inherited.Rdp.RedirectDiskDrives), r.RedirectDiskDrives);
+        _driveLetters = r.RedirectDiskDrivesCustom ?? "";
         _gatewayUsage = Find(GatewayUsageOptions = Options(_inherited.Rdp.Gateway.Usage), r.Gateway.Usage);
         _gatewayHost = r.Gateway.Hostname ?? "";
         var serial = s.Serial;
@@ -124,7 +126,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         // Ja/Nein-Optionen über ihren wirksamen Wert (IsXyz): Das Ziel speichert dann nur eine Abweichung von SEINEM Ordner.
         nameof(Protocol), nameof(Port), nameof(Description), nameof(Tags), nameof(IsFavorite),
         nameof(Credential), nameof(Username), nameof(Domain), nameof(InheritPassword), nameof(ClearPassword),
-        nameof(Resolution), nameof(ColorDepth), nameof(AuthLevel), nameof(Sound), nameof(Drives), nameof(GatewayUsage), nameof(GatewayHost),
+        nameof(Resolution), nameof(ColorDepth), nameof(AuthLevel), nameof(Sound), nameof(Drives), nameof(DriveLetters), nameof(GatewayUsage), nameof(GatewayHost),
         nameof(IsCredSsp), nameof(IsRedirectClipboard), nameof(IsRedirectPrinters), nameof(IsRedirectKeys), nameof(IsConsoleSession), nameof(IsRestrictedAdmin),
         nameof(BaudRate), nameof(DataBits), nameof(Parity), nameof(StopBits), nameof(FlowControl),
     ];
@@ -369,6 +371,63 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     [ObservableProperty] private bool? _restrictedAdmin;
     public string GatewayHostPlaceholder => Hint(_inherited.Rdp.Gateway.Hostname);
 
+    // ---- Laufwerke (wie „Local devices and resources → Drives“ in mstsc) ---------------------------
+    /// <summary>Laufwerksbuchstaben für „Selected drives“ (mRemoteNG: RedirectDiskDrivesCustom), z. B. „C, D“.</summary>
+    [ObservableProperty] private string _driveLetters;
+    /// <summary>Hinweise passend zur Plattform des Clients (Windows-Laufwerke bzw. Linux-Benutzerordner). Für Tests setzbar.</summary>
+    public bool IsWindowsClient { get; init; } = OperatingSystem.IsWindows();
+    /// <summary>Laufwerke dieses Computers für den Hinweis (z. B. „C:“, „E: (USB)“); null = ermitteln.</summary>
+    public IReadOnlyList<string>? LocalDrives { get; init; }
+
+    private RdpDiskDrives EffectiveDrives => Drives.Value ?? _inherited.Rdp.RedirectDiskDrives ?? RdpDiskDrives.None;
+    public bool ShowDriveLetters => EffectiveDrives == RdpDiskDrives.Custom;
+    public string DriveLettersPlaceholder => string.IsNullOrEmpty(_inherited.Rdp.RedirectDiskDrivesCustom)
+        ? "Drive letters, e.g. C, D" : Hint(_inherited.Rdp.RedirectDiskDrivesCustom);
+
+    /// <summary>Was die gewählte Laufwerksfreigabe bedeutet – auf dem Gerät, auf dem HostDeck läuft.</summary>
+    public string? DriveHint => EffectiveDrives switch
+    {
+        RdpDiskDrives.None => null,
+        RdpDiskDrives.Custom when !IsWindowsClient => "Single drive letters only apply on Windows – on Linux no folder is shared for this connection.",
+        _ when !IsWindowsClient => "On Linux, HostDeck asks when connecting whether to share your home folder for that session.",
+        RdpDiskDrives.Local => "The remote computer sees this PC's local hard drives (fixed drives) – not network drives or USB sticks.",
+        RdpDiskDrives.All => "The remote computer sees all drives of this PC – including network drives, USB sticks and drives plugged in later.",
+        _ => "Separate the letters with commas." + (DriveList() is { Length: > 0 } list ? $" This PC: {list}." : ""),
+    };
+
+    private string DriveList()
+    {
+        var drives = LocalDrives;
+        if (drives is null)
+        {
+            try
+            {
+                drives = DriveInfo.GetDrives().Where(d => d.Name.Length >= 2 && d.Name[1] == ':')
+                    .Select(d => d.Name[..2].ToUpperInvariant() + d.DriveType switch
+                    {
+                        DriveType.Removable => " (USB)", DriveType.Network => " (network)", DriveType.CDRom => " (CD/DVD)", _ => "",
+                    }).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { drives = []; }
+        }
+        return string.Join(", ", drives);
+    }
+
+    partial void OnDrivesChanged(Option<RdpDiskDrives> value)
+    {
+        OnPropertyChanged(nameof(ShowDriveLetters));
+        OnPropertyChanged(nameof(DriveHint));
+    }
+
+    /// <summary>Eingabe prüfen und als „C,D“ speichern (mRemoteNG sucht die Buchstaben im Text). null = gültig.</summary>
+    internal static string? CheckDriveLetters(string text, out IReadOnlyList<string> letters)
+    {
+        var tokens = text.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries);
+        var invalid = tokens.Where(t => t.Trim().TrimEnd(':', '\\') is not { Length: 1 } l || !char.IsAsciiLetter(l[0])).ToList();
+        letters = HostDeck.Protocols.Rdp.RdpPlanBuilder.ParseDriveLetters(text);
+        return invalid.Count > 0 ? $"Not a drive letter: {string.Join(", ", invalid)} – enter letters like C or C, D." : null;
+    }
+
     /// <summary>Warnung bei unsicherer Einstellung (z. B. Zertifikat nicht prüfen).</summary>
     public string? SecurityWarning => (AuthLevel.Value ?? _inherited.Rdp.AuthenticationLevel) == RdpAuthenticationLevel.NoAuth
         ? "Insecure: the server certificate is not verified (vulnerable to man-in-the-middle). Recommended: “Warn”."
@@ -502,6 +561,12 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
             baud = b;
         }
 
+        // Nur prüfen, wenn das Feld sichtbar ist – ein unbekannter Wert aus mRemoteNG soll anderes Speichern nicht blockieren
+        if (CheckDriveLetters(DriveLetters, out var letters) is { } driveError && ShowDriveLetters) return driveError;
+        if (Drives.Value == RdpDiskDrives.Custom && letters.Count == 0
+            && HostDeck.Protocols.Rdp.RdpPlanBuilder.ParseDriveLetters(_inherited.Rdp.RedirectDiskDrivesCustom).Count == 0)
+            return "Selected drives: enter at least one drive letter (e.g. C or C, D).";
+
         _node.Name = Name.Trim();
         if (_node is ConnectionNode c) c.Hostname = Hostname.Trim();
 
@@ -526,6 +591,9 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         r.AuthenticationLevel = AuthLevel.Value;
         r.RedirectSound = Sound.Value;
         r.RedirectDiskDrives = Drives.Value;
+        // Nur bei Änderung neu schreiben – sonst bliebe ein aus mRemoteNG übernommener Wert („C:\\,D:\\“) nicht unverändert
+        if (DriveLetters.Trim() != (r.RedirectDiskDrivesCustom ?? "").Trim())
+            r.RedirectDiskDrivesCustom = letters.Count > 0 ? string.Join(",", letters) : null;
         r.Gateway.Usage = GatewayUsage.Value;
         r.Gateway.Hostname = NullIfEmpty(GatewayHost);
         r.UseCredSsp = UseCredSsp;
@@ -561,7 +629,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         RdpColorDepth d => $"{(int)d} Bit",
         RdpAuthenticationLevel a => a switch { RdpAuthenticationLevel.NoAuth => "Don't verify (insecure)", RdpAuthenticationLevel.AuthRequired => "Verify, abort on error", _ => "Verify, warn on error" },
         RdpSoundRedirection snd => snd switch { RdpSoundRedirection.BringToThisComputer => "On this PC", RdpSoundRedirection.LeaveAtRemoteComputer => "On the server", _ => "Don't play" },
-        RdpDiskDrives dd => dd switch { RdpDiskDrives.None => "None", RdpDiskDrives.Local => "Local drives", RdpDiskDrives.All => "All (incl. USB)", _ => "Custom" },
+        RdpDiskDrives dd => dd switch { RdpDiskDrives.None => "Don't share", RdpDiskDrives.Local => "Local hard drives", RdpDiskDrives.All => "All drives (incl. network, USB, plugged in later)", _ => "Selected drives …" },
         RdGatewayUsage g => g switch { RdGatewayUsage.Never => "Never", RdGatewayUsage.Always => "Always", _ => "Detect automatically" },
         ProtocolKind p => p.DisplayName(),
         SerialStopBits sb => sb switch { SerialStopBits.OnePointFive => "1.5", SerialStopBits.Two => "2", _ => "1" },

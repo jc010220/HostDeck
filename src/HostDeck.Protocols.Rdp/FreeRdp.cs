@@ -31,7 +31,7 @@ public static class FreeRdpArguments
             : null;
 
     public static bool RequestsHomeDirectory(RdpPlan plan) =>
-        plan.RedirectDriveLetters.Count == 0 && plan.Properties.Any(p => p.Name == "RedirectDrives" && p.Value is true);
+        plan.DriveMode is Core.Model.RdpDiskDrives.Local or Core.Model.RdpDiskDrives.All;
 
     public static IReadOnlyList<string> Build(RdpPlan plan, FreeRdpOptions options)
     {

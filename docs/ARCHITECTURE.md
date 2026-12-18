@@ -236,7 +236,7 @@ embedded, without a third-party package and without `COMReference` (which only b
 | Password | only via `IMsTscNonScriptable.ClearTextPassword`, never in .rdp files | same |
 | No stored password | secure Windows credential dialog (CredUI) | failure/prompt |
 | Restricted Admin / Remote Credential Guard | supported (extended properties) | supported |
-| Drives/printers/ports | off unless configured | off |
+| Drives/printers/ports | off unless configured; drives: none / local hard drives (fixed, per drive like mRemoteNG) / all incl. dynamic drives / selected letters | off; local/all = home folder after asking, letters not supported |
 
 **Convenience:** the resolution follows the tab size live (`UpdateSessionDisplaySettings`, fallback smart sizing), DPI scaling
 is passed to the server (`DesktopScaleFactor`/`DeviceScaleFactor`), auto-reconnect, readable disconnect reasons via

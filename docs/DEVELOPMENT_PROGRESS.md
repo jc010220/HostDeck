@@ -99,6 +99,15 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
+- RDP drive sharing (owner's request, CHANGELOG Unreleased): the editor offers "Selected drives …" with a letter field
+  (validated, stored as `C,D`, an unchanged imported value is kept), a platform hint and bulk copy. On Windows "Local"
+  now means fixed drives only (per-drive `RedirectionState`, as mRemoteNG's `SetDriveRedirection`), "All" sets
+  `RedirectDrives` + dynamic drives; the selection is applied before `Connect` and again on `OnConnecting`
+  (`RdpPlan.DriveMode`, `RdpPlan.RedirectsDrive`). Linux unchanged (home folder after asking for local/all).
+  Tests: `Rdp/RdpDriveSelectionTests.cs`, `Presentation/DriveEditorTests.cs`; counter-proof (old "Local", editor without
+  checks) fails 5. Not run against a real Windows RDP client in this environment.
+- After the drive change, with both sshd instances: 803 total, 799 passed, 4 skipped (VNC), 0 failed.
+
 ## Known problems
 
 - Windows UI paths are tested only through the view models. There is no interactive Windows run.

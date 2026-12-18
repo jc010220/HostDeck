@@ -169,6 +169,7 @@ public sealed class RdpView : Panel, IDisposable
         ResolutionMode = plan.ResolutionMode, FixedWidth = plan.FixedWidth, FixedHeight = plan.FixedHeight,
         DynamicResolution = plan.DynamicResolution, DesktopScaleFactor = plan.DesktopScaleFactor, DeviceScaleFactor = plan.DeviceScaleFactor,
         Properties = plan.Properties, NonScriptable = plan.NonScriptable, RedirectDriveLetters = plan.RedirectDriveLetters,
+        DriveMode = plan.DriveMode,
     };
 
     private void StartProcess(string exe, RdpPlan plan, double scale, string? home)

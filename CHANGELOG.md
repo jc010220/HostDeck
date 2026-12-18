@@ -8,6 +8,15 @@
   the escape character of the bracketed-paste marker, which was inserted literally. HostDeck now notices the pending ^V
   and sends the first pasted character ahead of the marker, so the text arrives as if typed. Without a pending ^V
   nothing changes.
+- **RDP – share drives with the remote computer** (like "Local devices and resources → Drives" in the Windows Remote
+  Desktop client): the RDP tab of the properties dialog now has "Drives (share with the remote computer)" with
+  "Don't share", "Local hard drives", "All drives (incl. network, USB, plugged in later)" and "Selected drives …".
+  For selected drives you enter the letters (e.g. `C, D`); the dialog lists this PC's drives and checks the input.
+  The letters are stored like mRemoteNG does (`RedirectDiskDrivesCustom`), so team files stay compatible.
+- **RDP on Windows – "Local hard drives" shares only local hard drives**, like mRemoteNG: before, it shared every drive
+  including network drives and USB sticks. Drive selection is now applied before connecting (as in mRemoteNG) and again
+  when the connection starts. On Linux, local/all drives still share the home folder after asking; single drive letters
+  have no Linux equivalent and share nothing (the dialog says so).
 
 ## 1.2.8
 

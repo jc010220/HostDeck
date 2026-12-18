@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.12
 
 - **Fix: RDP connections with "Local hard drives" or "Selected drives …" did not start on Windows** ("COM target does
   not implement IDispatch", since 1.2.9). The drive list of the Windows RDP control is now used through its real

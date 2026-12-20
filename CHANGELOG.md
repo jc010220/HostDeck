@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.13
 
 - **Fix: drives picked under "Local hard drives" or "Selected drives …" were not shared** (since 1.2.9; e.g.
   `\\tsclient\T` not reachable): the Windows RDP client reports drive names as `C:\` followed by a null character,

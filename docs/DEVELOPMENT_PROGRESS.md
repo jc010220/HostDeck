@@ -35,7 +35,7 @@
 
 ## Current task
 
-- None. Latest releases: `v1.2.12` and `linux-v1.2.12` (see below); 1.2.11 was built from `2e34c4c`, 1.2.10 from `dc46e82`, 1.2.9 from `3859e1c`, 1.2.8 from `7a1a2ad`, 1.2.7 from `dd91669`, 1.2.6 from `9b22b9b`.
+- None. Latest releases: `v1.2.13` and `linux-v1.2.13` (see below); 1.2.12 was built from `c2df64e`, 1.2.11 from `2e34c4c`, 1.2.10 from `dc46e82`, 1.2.9 from `3859e1c`, 1.2.8 from `7a1a2ad`, 1.2.7 from `dd91669`, 1.2.6 from `9b22b9b`.
 - Pull request #3 (`fix/team-sync-conflicts`) is merged into `main` (merge commit `28e942e`). The 8 findings from its
   review are fixed on `main` (CHANGELOG 1.2.7), each with a test that was shown to fail without the fix:
   - SFTP replace keeps permissions/owner: `SshIntegrationTests.Sftp_overwrite_keeps_the_permissions_of_the_previous_file`.
@@ -99,6 +99,15 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
+- Version 1.2.13 (owner's request) is published: `v1.2.13` and `linux-v1.2.13`, both from `070978b`. Contents: drive
+  names with trailing NUL (below). Linux run 50674216416 green. The first Windows run (50674214371) stayed queued without
+  a job for ~45 min (GitHub side; no other run held the `release-windows` group). Before dispatching again it was checked
+  that a late start could not publish twice: `vpk upload` without `--merge` stops if the tag already has a release, and
+  `release_assets.py` requires an unpublished draft. Second run 50677470979 green; the first then started and was
+  cancelled during checkout (all later steps skipped). Checked as for 1.2.12: tags, `releases/latest` = `v1.2.13`, no
+  draft/prerelease, all digests match the checksum lists, 13 attestations, `RELEASES`, both feeds (1.2.13) and the `.deb`
+  downloaded and recomputed – all match. `gh attestation verify` not run (Sigstore hosts blocked). Old drafts
+  `v1.1.27`/`v1.1.28` (from 2026-11-25) are untouched.
 - Bug reported by the owner after 1.2.12 (screenshot: `\\tsclient\T` not reachable). Cause found with the Windows CI
   control test (`ecb18ca` failed on purpose-built assertion): mstscax reports drive names as `C:\` + NUL; `RedirectsDrive`
   did not strip the NUL, found no letter and returned false ⇒ nothing shared for Local/Custom (since 1.2.9; masked in

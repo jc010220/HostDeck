@@ -35,7 +35,7 @@
 
 ## Current task
 
-- None. Latest releases: `v1.2.13` and `linux-v1.2.13` (see below); 1.2.12 was built from `c2df64e`, 1.2.11 from `2e34c4c`, 1.2.10 from `dc46e82`, 1.2.9 from `3859e1c`, 1.2.8 from `7a1a2ad`, 1.2.7 from `dd91669`, 1.2.6 from `9b22b9b`.
+- None. Latest releases: `v1.2.14` and `linux-v1.2.14` (see below); 1.2.13 was built from `070978b`, 1.2.12 was built from `c2df64e`, 1.2.11 from `2e34c4c`, 1.2.10 from `dc46e82`, 1.2.9 from `3859e1c`, 1.2.8 from `7a1a2ad`, 1.2.7 from `dd91669`, 1.2.6 from `9b22b9b`.
 - Pull request #3 (`fix/team-sync-conflicts`) is merged into `main` (merge commit `28e942e`). The 8 findings from its
   review are fixed on `main` (CHANGELOG 1.2.7), each with a test that was shown to fail without the fix:
   - SFTP replace keeps permissions/owner: `SshIntegrationTests.Sftp_overwrite_keeps_the_permissions_of_the_previous_file`.
@@ -99,12 +99,17 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
+- Version 1.2.14 (owner's request) is published: `v1.2.14` and `linux-v1.2.14`, both from `c2d9615`, both workflows green
+  (runs 52257175505, 52257179424), CI green. Contents: properties dialog keeps unchanged text fields (below). Checked as
+  for 1.2.13: tags, `releases/latest` = `v1.2.14`, no draft/prerelease, all digests match the checksum lists, 13
+  attestations, `RELEASES`, both feeds (1.2.14) and the `.deb` downloaded and recomputed – all match.
+  `gh attestation verify` not run (Sigstore hosts blocked).
 - Bug reported by the owner after 1.2.13: assigning a vault login to a library folder showed a change to sync. Most likely
   cause, reproduced with the original mRemoteNG fixture `confCons_v2_6.xml`: `ConnectionEditorViewModel.Apply` turned
   explicitly empty strings ("" = not inherited) into null (= inherit) for description, tags, user name, domain and gateway
   host, so OK without edits changed the fingerprint and, below the top level, the inheritance. Fix: `Edited(stored, text)`
   keeps the stored value if the text is unchanged. Tests: `Team/EditorNoTeamChangeTests.cs` (3; all failed before the fix).
-  Full suite without sshd (new container): 856 total, 840 passed, 16 skipped, 0 failed. Builds 0 warnings. Not released.
+  Full suite without sshd (new container): 856 total, 840 passed, 16 skipped, 0 failed. Builds 0 warnings. Released in 1.2.14.
 - Version 1.2.13 (owner's request) is published: `v1.2.13` and `linux-v1.2.13`, both from `070978b`. Contents: drive
   names with trailing NUL (below). Linux run 50674216416 green. The first Windows run (50674214371) stayed queued without
   a job for ~45 min (GitHub side; no other run held the `release-windows` group). Before dispatching again it was checked

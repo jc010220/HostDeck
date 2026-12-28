@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.14
 
 - **Fix: opening the properties of a library entry and pressing OK could show a change for the team**, e.g. after only
   assigning a personal vault login to a folder. Files from mRemoteNG contain explicitly empty fields (such as an empty

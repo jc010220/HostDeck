@@ -624,13 +624,13 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         var s = _node.Settings;
         s.Protocol = _keepSsh1 && Protocol.Value == ProtocolKind.Ssh2 ? ProtocolKind.Ssh1 : Protocol.Value;
         s.Port = port;
-        s.Description = NullIfEmpty(Description);
-        s.EnvironmentTags = NullIfEmpty(Tags);
+        s.Description = Edited(s.Description, Description);
+        s.EnvironmentTags = Edited(s.EnvironmentTags, Tags);
         s.Favorite = Favorite;
 
         s.CredentialId = Credential.Id;
-        s.Username = NullIfEmpty(Username);
-        s.Domain = NullIfEmpty(Domain);
+        s.Username = Edited(s.Username, Username);
+        s.Domain = Edited(s.Domain, Domain);
         if (InheritPassword) s.Password = null;
         else if (!string.IsNullOrEmpty(NewPassword)) s.Password = NewPassword;
         else if (ClearPassword) s.Password = "";                      // gelöscht, nicht erben
@@ -646,7 +646,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         if (DriveLetters.Trim() != (r.RedirectDiskDrivesCustom ?? "").Trim())
             r.RedirectDiskDrivesCustom = letters.Count > 0 ? string.Join(",", letters) : null;
         r.Gateway.Usage = GatewayUsage.Value;
-        r.Gateway.Hostname = NullIfEmpty(GatewayHost);
+        r.Gateway.Hostname = Edited(r.Gateway.Hostname, GatewayHost);
         r.UseCredSsp = UseCredSsp;
         r.RedirectClipboard = RedirectClipboard;
         r.RedirectPrinters = RedirectPrinters;
@@ -664,6 +664,14 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     }
 
     private static string? NullIfEmpty(string value) => value.Trim().Length == 0 ? null : value.Trim();
+
+    /// <summary>
+    /// Unveränderter Text ⇒ gespeicherten Wert behalten. Wichtig für Dateien aus mRemoteNG: ausdrücklich leer
+    /// (Username="" ohne Vererbung) ist etwas anderes als „erben“ (null) – OK ohne Änderung darf daraus keine Team-Änderung
+    /// machen. Geänderter Text wie bisher: leer ⇒ erben.
+    /// </summary>
+    private static string? Edited(string? stored, string text) =>
+        text.Trim() == (stored ?? "").Trim() ? stored : NullIfEmpty(text);
     private string Hint(string? inherited) => string.IsNullOrEmpty(inherited) ? "" : $"inherited from {InheritedFrom}: {inherited}";
 
     private static IReadOnlyList<Option<T>> Options<T>(T? inherited) where T : struct, Enum =>

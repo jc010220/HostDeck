@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fix: opening the properties of a library entry and pressing OK could show a change for the team**, e.g. after only
+  assigning a personal vault login to a folder. Files from mRemoteNG contain explicitly empty fields (such as an empty
+  user name without inheritance); the dialog turned them into "inherit", also for user name and domain. Text fields
+  are now only written if their text was changed. Vault logins themselves were never written to the library file.
+
 ## 1.2.13
 
 - **Fix: drives picked under "Local hard drives" or "Selected drives …" were not shared** (since 1.2.9; e.g.

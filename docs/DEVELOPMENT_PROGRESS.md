@@ -99,6 +99,12 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
+- Bug reported by the owner after 1.2.13: assigning a vault login to a library folder showed a change to sync. Most likely
+  cause, reproduced with the original mRemoteNG fixture `confCons_v2_6.xml`: `ConnectionEditorViewModel.Apply` turned
+  explicitly empty strings ("" = not inherited) into null (= inherit) for description, tags, user name, domain and gateway
+  host, so OK without edits changed the fingerprint and, below the top level, the inheritance. Fix: `Edited(stored, text)`
+  keeps the stored value if the text is unchanged. Tests: `Team/EditorNoTeamChangeTests.cs` (3; all failed before the fix).
+  Full suite without sshd (new container): 856 total, 840 passed, 16 skipped, 0 failed. Builds 0 warnings. Not released.
 - Version 1.2.13 (owner's request) is published: `v1.2.13` and `linux-v1.2.13`, both from `070978b`. Contents: drive
   names with trailing NUL (below). Linux run 50674216416 green. The first Windows run (50674214371) stayed queued without
   a job for ~45 min (GitHub side; no other run held the `release-windows` group). Before dispatching again it was checked

@@ -99,6 +99,11 @@
   - HD-15 integration test in `Ssh/SshIntegrationTests.cs`
   - `Presentation/ViewModelTests.cs`: FakeDialogs gains `ConfirmMessages` and `Infos`.
 
+- Ctrl+Z and personal settings (found while answering the owner, fixed on request, not released): the undo signature used
+  `TreeMerge.Fingerprint`, which excludes `PersonalFields`, so a personal-only change was no step and Ctrl+Z undid the
+  step before as well. `MainViewModel.Undo.Signature` now adds `PersonalFields.Key` (includes the vault assignment).
+  Tests: `Presentation/UndoPersonalSettingsTests.cs` (9; all failed before the fix). Full suite without sshd: 865 total,
+  849 passed, 16 skipped, 0 failed. Builds 0 warnings.
 - Version 1.2.14 (owner's request) is published: `v1.2.14` and `linux-v1.2.14`, both from `c2d9615`, both workflows green
   (runs 52257175505, 52257179424), CI green. Contents: properties dialog keeps unchanged text fields (below). Checked as
   for 1.2.13: tags, `releases/latest` = `v1.2.14`, no draft/prerelease, all digests match the checksum lists, 13

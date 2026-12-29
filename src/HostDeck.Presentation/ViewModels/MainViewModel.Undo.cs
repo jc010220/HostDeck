@@ -28,7 +28,8 @@ public sealed partial class MainViewModel
             foreach (var child in folder.Children)
             {
                 sb.Append(child.Id).Append(':').Append(folder.Id).Append(':').Append(TreeMerge.Fingerprint(child))
-                  .Append(':').Append(child.Settings.CredentialId).Append(';');
+                  // Persönliches fehlt in der Team-Prüfsumme, ist für Strg+Z aber ein eigener Schritt
+                  .Append(':').Append(PersonalFields.Of(child.Settings).Key).Append(';');
                 if (child is FolderNode f) Walk(f);
             }
         }

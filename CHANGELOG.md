@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.15
 
 - **Fix: Ctrl+Z skipped changes to personal settings** (favorite, drives, display, audio, clipboard, printers, Windows
   keys) and undid the change before them as well, e.g. a rename. They are separate undo steps again.
